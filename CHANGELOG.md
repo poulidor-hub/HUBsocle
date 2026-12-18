@@ -1,3 +1,14 @@
+## [2.48.2] - 18 décembre 2026
+
+### ⚡ Correction — `useApiMutation` cassait les uploads multipart
+- `useApiMutation` sérialisait tout body en JSON (`Content-Type: application/json`
+  + `JSON.stringify(body)`). Sur un FormData, la sérialisation produit `{}` → les
+  endpoints FastAPI en `File(...)` répondaient 422 « field required » (imports CSV
+  bloqués côté app consommatrice).
+- Le hook détecte désormais `body instanceof FormData` et l'envoie tel quel : le
+  navigateur génère l'en-tête multipart (boundary). Bodies JSON : comportement
+  inchangé (refresh 401, optimistic updates, invalidations — non impactés).
+
 ## [2.48.1] - 6 décembre 2026
 
 ### ⚡ Clippy dans la chaîne d'outils Rust — `make rust-check` vert avant tout push
