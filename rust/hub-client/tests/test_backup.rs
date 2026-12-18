@@ -24,10 +24,11 @@ use axum::http::request::Request;
 use axum::http::{header::AUTHORIZATION, header::CONTENT_TYPE, StatusCode};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use base64::Engine;
+use rand::SeedableRng;
 use rsa::pkcs1::EncodeRsaPrivateKey;
 use rsa::pkcs8::LineEnding;
 use rsa::traits::PublicKeyParts;
-use rsa::{RsaPrivateKey, RsaPublicKey};
+use rsa::{PrivateKey, PublicKey};
 use serde_json::{json, Value};
 use sqlx::{PgPool, Row};
 use tower::ServiceExt;
@@ -80,19 +81,19 @@ fn test_config(
 async fn state_with_dirs(
     server: &MockServer,
     pool: PgPool,
-    key: &RsaPrivateKey,
+    key: &PrivateKey,
     uploads: &Path,
     registry: &Path,
 ) -> Arc<AppState> {
-    let public = RsaPublicKey::from(key);
+    let public = PublicKey::from(key);
     let jwks = json!({
         "keys": [{
             "kty": "RSA",
             "use": "sig",
             "alg": "RS256",
             "kid": "kid-test",
-            "n": B64.encode(public.n().to_bytes_be()),
-            "e": B64.encode(public.e().to_bytes_be()),
+            "n": B64.encode(public.n().to_be_bytes()),
+            "e": B64.encode(public.e().to_be_bytes()),
         }]
     });
     Mock::given(method("GET"))
@@ -112,18 +113,18 @@ async fn state_with_dirs(
 }
 
 /// State avec tmpdirs auto-gérés (la plupart des tests).
-async fn state_with_db(server: &MockServer, pool: PgPool, key: &RsaPrivateKey) -> Arc<AppState> {
+async fn state_with_db(server: &MockServer, pool: PgPool, key: &PrivateKey) -> Arc<AppState> {
     let uploads = tempfile::tempdir().expect("tmpdir uploads").keep();
     let registry = tempfile::tempdir().expect("tmpdir registry").keep();
     state_with_dirs(server, pool, key, &uploads, &registry).await
 }
 
-fn generate_key() -> RsaPrivateKey {
-    let mut rng = rand::thread_rng();
-    RsaPrivateKey::new(&mut rng, 2048).expect("clé RSA 2048 de test")
+fn generate_key() -> PrivateKey {
+    let mut rng = rand::rngs::ChaCha8Rng::from_seed([42; 32]);
+    PrivateKey::new(&mut rng, 2048).expect("clé RSA 2048 de test")
 }
 
-fn encode_token(key: &RsaPrivateKey, kid: &str, claims: Value) -> String {
+fn encode_token(key: &PrivateKey, kid: &str, claims: Value) -> String {
     let pem = key.to_pkcs1_pem(LineEnding::LF).expect("PEM PKCS#1");
     let encoding =
         jsonwebtoken::EncodingKey::from_rsa_pem(pem.as_bytes()).expect("encoding key RSA");
@@ -132,7 +133,7 @@ fn encode_token(key: &RsaPrivateKey, kid: &str, claims: Value) -> String {
     jsonwebtoken::encode(&header, &claims, &encoding).expect("encodage JWT")
 }
 
-fn token(key: &RsaPrivateKey, role: &str, token_type: &str) -> String {
+fn token(key: &PrivateKey, role: &str, token_type: &str) -> String {
     let now = chrono::Utc::now().timestamp();
     encode_token(
         key,
@@ -424,7 +425,7 @@ async fn download_zip(router: axum::Router, admin_token: &str, backup_id: &str) 
     bytes.to_vec()
 }
 
-fn admin(key: &RsaPrivateKey) -> String {
+fn admin(key: &PrivateKey) -> String {
     token(key, "admin", "user")
 }
 
@@ -988,7 +989,7 @@ async fn test_restore_response_schema_compat_fields() {
 async fn sync_state(
     server: &MockServer,
     pool: PgPool,
-    key: &RsaPrivateKey,
+    key: &PrivateKey,
 ) -> (Arc<AppState>, PathBuf) {
     let uploads = tempfile::tempdir().expect("tmpdir uploads").keep();
     let registry = tempfile::tempdir().expect("tmpdir registry").keep();

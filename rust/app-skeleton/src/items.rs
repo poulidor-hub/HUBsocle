@@ -43,6 +43,7 @@ use axum::{Extension, Json, Router};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sqlx::Row;
 use tracing::error;
 
 use hub_client::auth::{require_role, RoleGuard, RoleLevel, TokenPayload};
@@ -69,12 +70,27 @@ pub fn items_router(state: Arc<AppState>) -> Router {
 // Représentation — table `app_items` (miroir models.py du template)
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, sqlx::FromRow)]
+#[derive(Debug)]
 struct Item {
     id: String,
     name: String,
     owner: String,
     created_at: DateTime<Utc>,
+}
+
+/// FromRow écrit à la main : la feature `macros`/`derive` de sqlx tire
+/// sqlx-macros-core qui compile les drivers MySQL/SQLite (rsa 0.9 vulnérable
+/// via sqlx-mysql). Le squelette n'utilise pas les macros `query!` —
+/// Postgres only.
+impl<'r> sqlx::FromRow<'r, sqlx::postgres::PgRow> for Item {
+    fn from_row(row: &'r sqlx::postgres::PgRow) -> Result<Self, sqlx::Error> {
+        Ok(Self {
+            id: row.try_get("id")?,
+            name: row.try_get("name")?,
+            owner: row.try_get("owner")?,
+            created_at: row.try_get("created_at")?,
+        })
+    }
 }
 
 /// Shape ItemResponse EXACTE (schemas.py) : 4 champs plats.
