@@ -1,3 +1,23 @@
+## [2.48.3] - 18 décembre 2026
+
+### ⚡ Sécurité — bumps crypto Rust (12 alertes dependabot soldées)
+- **zip 2.6 → 9.10.0** : CVE-2026-115905 (critical, parser differential /
+  contournement de contrôles à l'extraction), CVE-2026-115909 (high, épuisement
+  mémoire via symlinks), CVE-2026-115906 (medium, bypass HMAC AES sur EOF).
+- **jsonwebtoken 9 → 10.4.0** : CVE-2026-25537 (type confusion → bypass
+  d'autorisation potentiel). Feature `rust_crypto` activée (CryptoProvider
+  requis en 10.x) ; `use_pem` conservé (default).
+- **rsa 0.9 → 0.10** : CVE-2023-49092 (Marvin attack, timing).
+- Adaptations API : `file_names()` renvoie désormais `Result<Cow<str>>` ;
+  `FromRow` écrits à la main (MigrationRow/OutboxRow/Item) — la feature
+  `macros` de sqlx compilait les drivers MySQL/SQLite inutiles (Postgres only,
+  aucune macro `query!()` utilisée) ; tests sur rand 0.10 (`ChaCha8Rng`
+  déterministe, `SeedableRng`), `to_be_bytes()`, renames rsa 0.10
+  (`PrivateKey`/`PublicKey`).
+- `make rust-check` vert (fmt + clippy -D warnings + tests workspace).
+- NB apps instanciées depuis app-skeleton : réaligner les overrides de tests à
+  la prochaine migration template.
+
 ## [2.48.2] - 18 décembre 2026
 
 ### ⚡ Correction — `useApiMutation` cassait les uploads multipart
