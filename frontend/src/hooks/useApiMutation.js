@@ -19,6 +19,9 @@ import { formatApiError } from './apiError'
  * - Function : `endpoint: ({ id }) => '/api/test-data/' + id` → mutate({ id, body: {...} })
  *   Quand endpoint est une fonction, le body JSON est extrait de `payload.body`.
  *
+ * FormData : si `body` est un FormData (upload de fichiers), il est envoyé tel
+ * quel en multipart — le navigateur génère l'en-tête Content-Type (boundary).
+ *
  * Mises à jour optimistes (norme du projet) :
  * - `optimisticUpdates` : tableau de `{ queryKey, updater }` appliqués avant l'appel réseau.
  *   `updater(oldData, payload)` doit retourner une NOUVELLE valeur immuable.
@@ -92,7 +95,13 @@ export function useApiMutation({
 
       let fetchOptions = { method, headers: makeHeaders(token) }
 
-      if (body !== undefined && body !== null) {
+      if (body instanceof FormData) {
+        // Multipart (upload de fichiers) : le navigateur génère lui-même le
+        // Content-Type avec son boundary. Ne JAMAIS forcer application/json ni
+        // stringifier — JSON.stringify(FormData) produit `{}` et le serveur
+        // renvoie 422 « field required » (bug réel : imports CSV bloqués).
+        fetchOptions.body = body
+      } else if (body !== undefined && body !== null) {
         fetchOptions.headers['Content-Type'] = 'application/json'
         fetchOptions.body = JSON.stringify(body)
       }
