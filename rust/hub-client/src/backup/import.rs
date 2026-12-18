@@ -437,8 +437,9 @@ pub(crate) async fn restore_backup(
     // 9. Restaurer les fichiers binaires (files/<owner>/<category>/<fichier>).
     let mut file_entries: Vec<String> = archive
         .file_names()
+        .filter_map(|n| n.ok())
         .filter(|n| n.starts_with("files/") && !n.ends_with('/'))
-        .map(str::to_string)
+        .map(|n| n.into_owned())
         .collect();
     file_entries.sort();
     for file_path in file_entries {
@@ -496,8 +497,9 @@ pub(crate) async fn restore_backup(
         .unwrap_or_default();
     let extra_entries: Vec<String> = archive
         .file_names()
+        .filter_map(|n| n.ok())
         .filter(|n| n.starts_with("extra/") && !n.ends_with('/'))
-        .map(str::to_string)
+        .map(|n| n.into_owned())
         .collect();
     for zip_entry in extra_entries {
         let arcname = zip_entry

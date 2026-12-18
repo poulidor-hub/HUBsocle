@@ -21,6 +21,7 @@ use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sqlx::Row;
 use tracing::error;
 
 use crate::auth::{
@@ -507,7 +508,7 @@ async fn outbox_cleanup(State(state): State<Arc<AppState>>, _guard: RoleGuard) -
 // Migrations (core.py:240-264)
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, sqlx::FromRow)]
+#[derive(Debug)]
 struct MigrationRow {
     version: String,
     filename: String,
@@ -516,6 +517,19 @@ struct MigrationRow {
     /// côté sqlx) est rejeté au décodage ; on lit en naive et on affirme
     /// l'UTC (convention parc).
     applied_at: chrono::NaiveDateTime,
+}
+
+/// FromRow écrit à la main : la feature `macros` de sqlx tire sqlx-macros-core
+/// qui compile les drivers MySQL/SQLite (rsa 0.9 vulnérable via sqlx-mysql).
+/// Le socle n'utilise pas les macros `query!` — Postgres only.
+impl<'r> sqlx::FromRow<'r, sqlx::postgres::PgRow> for MigrationRow {
+    fn from_row(row: &'r sqlx::postgres::PgRow) -> Result<Self, sqlx::Error> {
+        Ok(Self {
+            version: row.try_get("version")?,
+            filename: row.try_get("filename")?,
+            applied_at: row.try_get("applied_at")?,
+        })
+    }
 }
 
 async fn migrations(State(state): State<Arc<AppState>>, _guard: RoleGuard) -> Response {
