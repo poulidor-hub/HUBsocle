@@ -2284,12 +2284,25 @@ class HubClient:
         Met à jour ``last_sync_at`` côté hub. Best-effort : ne lève jamais,
         ne casse jamais le flux métier appelant. À appeler après un
         ``call_discovered_service`` réussi.
+
+        Le token M2M est FORCÉ (``get_m2m_token`` → ``_auth_token``) : jamais
+        la ContextVar ``HUB_USER_TOKEN``. L'endpoint ``sync-report`` est
+        réservé aux service accounts — avec un token utilisateur piggyback,
+        le Hub répond 403 et l'échec, avalé par le best-effort, laisse la
+        fraîcheur jamais datée (403 silencieux d'avant le fix). Token M2M
+        indisponible → warning + return silencieux.
         """
         try:
+            token = await self.get_m2m_token()
+            if not token:
+                logger.warning(
+                    f"⚠️ report_sync vers {target_slug}: pas de token M2M — report ignoré")
+                return
             await self.call_hub_endpoint(
                 "/api/apps/sync-report",
                 method="POST",
                 json={"target": target_slug},
+                _auth_token=token,
             )
             logger.debug(f"📡 report_sync → {target_slug} ok")
         except Exception as e:
