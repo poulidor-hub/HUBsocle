@@ -174,19 +174,28 @@ async def upload_file(flux_id: str, file_path, *, filename: Optional[str] = None
     path = Path(file_path)
     if not path.is_file():
         raise FileNotFoundError(str(path))
-    api_url, token = await _resolve()
+    slug = get_settings().HUB_TRANSFERT_SLUG
+    api_url, token = await _resolve(slug)
     filename = filename or path.name
     if path.stat().st_size > chunk_threshold:
-        return await _upload_chunked(api_url, token, path, filename, timeout)
-    return await _push_simple(api_url, token, flux_id, path, filename, timeout)
+        result = await _upload_chunked(api_url, token, path, filename, timeout)
+    else:
+        result = await _push_simple(api_url, token, flux_id, path, filename, timeout)
+    # Succès : le transfert date la synchro du service transfert (fire-and-
+    # forget, le throttle déduplique). Erreur (HubTransfertError levée
+    # ci-dessus) → pas de notification.
+    hub_client._notify_dep_sync(slug)
+    return result
 
 
 async def list_flux() -> list[dict]:
     """Mes flux dispatch (X-App-Slug)."""
     _require_enabled()
-    api_url, token = await _resolve()
+    slug = get_settings().HUB_TRANSFERT_SLUG
+    api_url, token = await _resolve(slug)
     response = await _request("GET", f"{api_url}/api/dispatch/m2m/flux",
                               token=token, timeout=DEFAULT_TIMEOUT)
+    hub_client._notify_dep_sync(slug)
     return response.json()
 
 
@@ -197,10 +206,12 @@ _SUCCESS_STATUSES = {"sent", "delivered"}
 async def transfer_status(transfer_id: str) -> dict:
     """Statut d'un transfer dispatch (X-App-Slug)."""
     _require_enabled()
-    api_url, token = await _resolve()
+    slug = get_settings().HUB_TRANSFERT_SLUG
+    api_url, token = await _resolve(slug)
     response = await _request(
         "GET", f"{api_url}/api/dispatch/m2m/transfers/{transfer_id}",
         token=token, timeout=DEFAULT_TIMEOUT)
+    hub_client._notify_dep_sync(slug)
     return response.json()
 
 
@@ -208,7 +219,8 @@ async def download_file(transfer_id: str, dest_path, *,
                         timeout: float = DEFAULT_TIMEOUT) -> Path:
     """Télécharge un transfer en streaming vers dest_path."""
     _require_enabled()
-    api_url, token = await _resolve()
+    slug = get_settings().HUB_TRANSFERT_SLUG
+    api_url, token = await _resolve(slug)
     url = f"{api_url}/api/transfers/{transfer_id}/download"
     dest = Path(dest_path)
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -222,6 +234,10 @@ async def download_file(transfer_id: str, dest_path, *,
         with open(dest, "wb") as out:
             async for chunk in response.aiter_bytes(1024 * 1024):
                 out.write(chunk)
+    # Stream 2xx terminé : le téléchargement date la synchro du service
+    # transfert. Erreur (HubTransfertError levée ci-dessus) → pas de
+    # notification.
+    hub_client._notify_dep_sync(slug)
     return dest
 
 

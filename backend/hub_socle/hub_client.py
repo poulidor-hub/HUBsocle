@@ -2390,3 +2390,9 @@ class HubClient:
 
 # Instance singleton
 hub_client = HubClient()
+
+# Fraîcheur vivante : chaque livraison outbox 2xx date aussi la synchro de
+# la cible. Callback synchrone fire-and-forget enregistré ICI — hub_client
+# importe déjà outbox_service, pas d'import inverse (outbox.py ne connaît
+# pas hub_client).
+outbox_service.on_delivered = hub_client._notify_dep_sync
