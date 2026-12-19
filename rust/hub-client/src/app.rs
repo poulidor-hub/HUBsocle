@@ -3,8 +3,9 @@
 
 //! Assemblage du routeur + lifespan — parité `hub_socle/app.py::create_app`.
 //!
-//! - [`create_router`] : ordre de montage socle = core → **backup (Task 9,
-//!   à insérer ici)** → extra applicatif (items démo d'abord, extras métier
+//! - [`create_router`] : ordre de montage socle = core → events (SSE interne
+//!   temps réel) → **backup (Task 9, à insérer ici)** → extra applicatif
+//!   (items démo d'abord, extras métier
 //!   EN DERNIER — le routeur applicatif ordonne son `extra`). Couches (de
 //!   l'extérieur vers l'intérieur) : CORS → CatchPanicLayer (la 500 JSON
 //!   qu'il produit remonte dans CORS et porte les en-têtes — parité
@@ -55,6 +56,7 @@ use crate::backup;
 use crate::config::Config;
 use crate::core::core_router;
 use crate::database;
+use crate::events::events_router;
 use crate::state::AppState;
 
 // ---------------------------------------------------------------------------
@@ -65,11 +67,13 @@ use crate::state::AppState;
 /// globaux (Extension auth, CatchPanicLayer, CORS) sont posés ICI — jamais
 /// dans l'app consommatrice.
 pub fn create_router(state: Arc<AppState>, extra: Router) -> Router {
-    // Ordre (parité create_app:244-255) : core → backup (format coffre 3.0,
-    // Task 9) → extra applicatif (le routeur applicatif ordonne : items démo
-    // d'abord, extras métier EN DERNIER).
+    // Ordre (parité create_app:244-255) : core → events (SSE interne temps
+    // réel, Task 3) → backup (format coffre 3.0, Task 9) → extra applicatif
+    // (le routeur applicatif ordonne : items démo d'abord, extras métier EN
+    // DERNIER).
     Router::new()
         .merge(core_router(state.clone()))
+        .merge(events_router(state.clone()))
         .merge(backup::router(state.clone()))
         .merge(extra)
         // Plus interne → plus externe : Extension auth (extracteurs),
