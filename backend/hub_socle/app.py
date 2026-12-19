@@ -25,6 +25,7 @@ from hub_socle.routes.items import router as items_router
 from hub_socle.routes.preferences import router as preferences_router
 from hub_socle.routes.m2m import router as m2m_router
 from hub_socle.routes.test_data import router as test_data_router
+from hub_socle.routes.events import router as events_router
 
 from hub_socle.__version import __version__ as SOCLE_VERSION
 
@@ -350,6 +351,9 @@ def create_app(
     app.include_router(items_router)
     app.include_router(preferences_router)
     app.include_router(m2m_router)
+    # Temps réel interne : monté AVANT les routers métier (boucle `routers`)
+    # pour qu'aucun router d'app ne puisse écraser /api/events/*.
+    app.include_router(events_router)
     for r in (routers or []):
         app.include_router(r)
 

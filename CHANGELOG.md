@@ -1,3 +1,37 @@
+## [2.50.0] - 19 décembre 2026
+
+### ⚡ Couche temps réel interne : emit_event + SSE + useLiveEvents
+
+- **Backend Python** : `hub_socle/events.py` (`EventsHub` in-process, une
+  `asyncio.Queue(64)` par souscripteur, drop silencieux si pleine) + route
+  `GET /api/events/stream` (auth header Bearer **ou** `?token=`, `connected`
+  initial, keepalive ping 30 s, unsubscribe garanti au close) montée avant les
+  routers métier. Primitive publique `emit_event(type, payload,
+  target_user=None) -> int`.
+- **Backend Rust** : `hub-client/src/events.rs` (broadcast tokio 256, JSON
+  sérialisé une fois par emit, `axum::response::sse` + KeepAlive, format et
+  auth identiques au Python, extracteur `HubUser` header-first), champ
+  `AppState.events`, merge dans `create_router`.
+- **Front socle** : hook `useLiveEvents(mapping)` dans `@poulidor/hub-socle` —
+  événement SSE interne → `invalidateQueries({ queryKey })` (ou handler
+  custom), recovery token-aware répliquée d'AuthContext (re-lecture du token
+  stocké, garde `recoveryAborted`), skip `ping`/`connected`.
+- **Infra** : location nginx SSE-safe `/api/events/` ajoutée dans les 4 confs
+  (template HTTP/HTTPS + image web socle) — `proxy_buffering off`, timeout
+  24 h, préserve le flux interne du buffering et du cut 60 s de `/api/`.
+- **Convention temps réel du parc** : toute donnée qui change côté serveur =
+  1 `emit_event` + 1 mapping `useLiveEvents` + 1 test. Ancrée dans le skill
+  nouveau `realtime-live-events` (template) et les artefacts existants
+  (`frontend-crud-page`, `verify-feature` Step F + DoD, `DATA_FETCHING.md`,
+  instructions frontend/backend, `HUB_MESSAGES.md` cross-ref), et propagée au
+  parc (`migrate-app-template` F.1 : 14 skills, `create-hub-app` Phase E).
+- Tests : 7 pytest backend (harnais ASGI incrémental pour lire les flux SSE) —
+  **530 passed** ; 8 tests Rust (6 intégration wiremock + 2 unitaires) —
+  workspace ok ; build front template + lint du hook validés.
+- Plan : `docs/superpowers/plans/2026-12-19-temps-reel-socle.md`.
+
+---
+
 ## [2.49.0] - 19 décembre 2026
 
 ### ⚡ Auto-report de fraîcheur M2M + report_sync forcé M2M

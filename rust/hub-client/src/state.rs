@@ -28,6 +28,7 @@ use crate::auth::HubAuth;
 use crate::clock::HubClock;
 use crate::config::Config;
 use crate::database;
+use crate::events::EventsHub;
 use crate::m2m::M2M;
 use crate::outbox::OutboxService;
 use crate::registry::Registry;
@@ -43,6 +44,10 @@ pub struct AppState {
     pub registry: Arc<Registry>,
     pub pool: PgPool,
     pub outbox: Arc<OutboxService>,
+    /// Temps réel interne (parité `app.state.events_hub`) — canal broadcast
+    /// des événements métier diffusés par le flux SSE
+    /// `/api/events/stream` ([`crate::events::events_router`]).
+    pub events: Arc<EventsHub>,
     /// Instant monotonic du démarrage (`uptime_seconds` des routes health).
     pub started_at: Instant,
     /// Enregistré auprès du Hub (posé par [`crate::app::run_lifespan`]) —
@@ -150,6 +155,7 @@ impl AppState {
             registry,
             pool,
             outbox,
+            events: Arc::new(EventsHub::new()),
             started_at: Instant::now(),
             is_registered: AtomicBool::new(false),
             discovered_services_count: std::sync::atomic::AtomicU32::new(0),
