@@ -44,6 +44,11 @@ class OutboxService:
         self._session_maker = session_maker or _default_session_maker
         self._worker_task: Optional[asyncio.Task] = None
         self._auth_provider: Optional[Callable[[str], Awaitable[dict]]] = None
+        # Fraîcheur vivante : callback synchrone (slug cible) appelé sur
+        # livraison 2xx UNIQUEMENT — jamais sur l'enqueue ni sur un échec.
+        # Posé par hub_client (pas d'import inverse : ce module ne connaît
+        # pas hub_client). Défaut None : rétrocompatible.
+        self.on_delivered: Optional[Callable[[str], None]] = None
 
     def set_auth_provider(self, provider: Callable[[str], Awaitable[dict]]):
         self._auth_provider = provider
@@ -142,6 +147,16 @@ class OutboxService:
                         f"✅ Outbox #{msg.id} delivered to "
                         f"{msg.target_slug} (HTTP {response.status_code})"
                     )
+                    # Livraison 2xx = synchro réellement faite : callback
+                    # synchrone fire-and-forget (par construction — cf.
+                    # hub_client._notify_dep_sync). Un échec du callback ne
+                    # change pas le statut de livraison.
+                    if self.on_delivered and msg.target_slug:
+                        try:
+                            self.on_delivered(msg.target_slug)
+                        except Exception as e:
+                            logger.warning(
+                                f"⚠️ Outbox #{msg.id} callback on_delivered échoué: {e}")
                     return True
 
                 logger.warning(

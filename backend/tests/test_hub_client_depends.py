@@ -193,6 +193,9 @@ async def test_report_sync_calls_endpoint(monkeypatch):
     async def fake_call(endpoint, method="GET", **kwargs):
         calls.append((endpoint, method, kwargs))
         return {"status_code": 200}
+    # Contrat post-fix piggyback : le token M2M est requis (forcé via
+    # _auth_token) — mocké ici pour isoler l'endpoint appelé.
+    monkeypatch.setattr(client, "get_m2m_token", AsyncMock(return_value="svc-token"))
     monkeypatch.setattr(client, "call_hub_endpoint", fake_call)
 
     await client.report_sync("APP_EXEMPLE")
@@ -272,6 +275,10 @@ async def test_report_sync_swallows_exceptions(monkeypatch):
     client = HubClient()
     async def failing_call(endpoint, method="GET", **kwargs):
         raise Exception("network down")
+    # Token M2M mocké pour atteindre réellement call_hub_endpoint (contrat
+    # post-fix piggyback) — sinon le return silencieux « pas de token »
+    # court-circuiterait le chemin d'exception testé ici.
+    monkeypatch.setattr(client, "get_m2m_token", AsyncMock(return_value="svc-token"))
     monkeypatch.setattr(client, "call_hub_endpoint", failing_call)
 
     # Ne doit pas lever

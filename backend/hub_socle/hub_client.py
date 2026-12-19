@@ -69,6 +69,14 @@ def user_token_context(token: Optional[str]):
     finally:
         HUB_USER_TOKEN.reset(reset_token)
 
+
+# ---------------------------------------------------------------------------
+# Auto-report de fraîcheur des dépendances (hook best-effort sur les chemins
+# M2M réussis — cf. _notify_dep_sync) : fenêtre minimale entre deux reports
+# pour une même cible (throttle mémoire, time.monotonic()).
+# ---------------------------------------------------------------------------
+_SYNC_REPORT_THROTTLE_S = 1800
+
 # Répertoire pour les credentials - /app/storage en container, fallback /tmp en local/test
 def _select_storage_dir(primary: Path) -> Path:
     """Retourne `primary` si un fichier peut réellement y être créé, sinon /tmp.
@@ -358,6 +366,13 @@ class HubClient:
         # santé (hub_connected) — app.state.is_registered, figé au boot,
         # ne suffit pas (faux vert sur Hub strict, app pending).
         self._m2m_unavailable: bool = False
+        # Auto-report de fraîcheur des dépendances (voir _notify_dep_sync) :
+        # cache des slugs déclarés (depends.yaml), dernier report monotonic
+        # par cible (throttle 30 min), références des tâches de fond
+        # (create_task sans référence → GC possible en plein vol).
+        self._dep_slugs_cache: Optional[frozenset] = None
+        self._sync_report_ts: Dict[str, float] = {}
+        self._bg_tasks: set = set()
 
     def _load_depends_yaml(self) -> list:
         """Lit depends.yaml (backend/ puis racine) s'il existe. Retourne [] sinon.
@@ -1877,6 +1892,11 @@ class HubClient:
             
             if response.status_code == 200:
                 logger.debug(f"✅ Réponse OK de {service_slug}")
+                # Fraîcheur vivante : un appel M2M réussi vers une dépendance
+                # déclarée date la synchro côté Hub. Point de hook unique —
+                # les trois returns (json/bytes/stream) passent par là.
+                # Fire-and-forget, zéro latence (cf. _notify_dep_sync).
+                self._notify_dep_sync(service_slug)
                 if response_format == "bytes":
                     return response.content
                 if response_format == "stream":
@@ -2278,18 +2298,90 @@ class HubClient:
             return data
         return None
 
+    # ------------------------------------------------------------------
+    # Auto-report de fraîcheur des dépendances (best-effort)
+    #
+    # Un appel M2M réussi vers une dépendance déclarée date la synchro
+    # côté Hub. Chaîne 100 % fire-and-forget : aucune exception ne sort
+    # vers le flux métier, aucun await du report dans le chemin appelant.
+    # ------------------------------------------------------------------
+
+    def _declared_dep_slugs(self) -> frozenset:
+        """Slugs déclarés dans depends.yaml, cache au premier appel.
+
+        Le cache (_dep_slugs_cache) évite de relire le YAML à chaque appel
+        M2M ; None au départ, jamais invalidé (dépendances stables au boot).
+        """
+        if self._dep_slugs_cache is None:
+            entries = self._load_depends_yaml()
+            self._dep_slugs_cache = frozenset(
+                entry["slug"] for entry in entries
+                if isinstance(entry, dict) and entry.get("slug")
+            )
+        return self._dep_slugs_cache
+
+    def _notify_dep_sync(self, slug: str) -> None:
+        """Notifie la fraîcheur d'une dépendance, sans latence pour l'appelant.
+
+        Synchrone, jamais awaité par l'appelant : garde atelier (APP_SLUG
+        en ``-ws`` — convention parc INITIALISE.py), slug ∈ deps déclarées,
+        throttle 30 min/cible, puis ``create_task`` (référence gardée dans
+        ``_bg_tasks``, libérée au done). Aucune exception ne sort.
+        """
+        try:
+            if self.settings.APP_SLUG.endswith("-ws"):
+                return
+            if slug not in self._declared_dep_slugs():
+                return
+            now = time.monotonic()
+            last = self._sync_report_ts.get(slug)
+            if last is not None and (now - last) < _SYNC_REPORT_THROTTLE_S:
+                return
+            self._sync_report_ts[slug] = now
+            task = asyncio.create_task(self._auto_report_sync(slug))
+            self._bg_tasks.add(task)
+            task.add_done_callback(self._discard_bg_task)
+        except Exception as e:
+            logger.warning(f"⚠️ auto-report vers {slug} impossible: {e}")
+
+    def _discard_bg_task(self, task: asyncio.Task) -> None:
+        """Done-callback : libère la référence et logge toute exception résiduelle."""
+        self._bg_tasks.discard(task)
+        if not task.cancelled() and task.exception() is not None:
+            logger.warning(f"⚠️ tâche auto-report en échec: {task.exception()}")
+
+    async def _auto_report_sync(self, slug: str) -> None:
+        """report_sync en tâche de fond — best-effort, ne lève jamais."""
+        try:
+            await self.report_sync(slug)
+        except Exception as e:
+            logger.warning(f"⚠️ auto-report de fraîcheur vers {slug} échoué: {e}")
+
     async def report_sync(self, target_slug: str) -> None:
         """Signale au hub qu'une synchro M2M vient de réussir avec ``target_slug``.
 
         Met à jour ``last_sync_at`` côté hub. Best-effort : ne lève jamais,
         ne casse jamais le flux métier appelant. À appeler après un
         ``call_discovered_service`` réussi.
+
+        Le token M2M est FORCÉ (``get_m2m_token`` → ``_auth_token``) : jamais
+        la ContextVar ``HUB_USER_TOKEN``. L'endpoint ``sync-report`` est
+        réservé aux service accounts — avec un token utilisateur piggyback,
+        le Hub répond 403 et l'échec, avalé par le best-effort, laisse la
+        fraîcheur jamais datée (403 silencieux d'avant le fix). Token M2M
+        indisponible → warning + return silencieux.
         """
         try:
+            token = await self.get_m2m_token()
+            if not token:
+                logger.warning(
+                    f"⚠️ report_sync vers {target_slug}: pas de token M2M — report ignoré")
+                return
             await self.call_hub_endpoint(
                 "/api/apps/sync-report",
                 method="POST",
                 json={"target": target_slug},
+                _auth_token=token,
             )
             logger.debug(f"📡 report_sync → {target_slug} ok")
         except Exception as e:
@@ -2298,3 +2390,9 @@ class HubClient:
 
 # Instance singleton
 hub_client = HubClient()
+
+# Fraîcheur vivante : chaque livraison outbox 2xx date aussi la synchro de
+# la cible. Callback synchrone fire-and-forget enregistré ICI — hub_client
+# importe déjà outbox_service, pas d'import inverse (outbox.py ne connaît
+# pas hub_client).
+outbox_service.on_delivered = hub_client._notify_dep_sync
