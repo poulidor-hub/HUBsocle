@@ -1,3 +1,22 @@
+## [2.49.0] - 19 décembre 2026
+
+### ⚡ Auto-report de fraîcheur M2M + report_sync forcé M2M
+
+- **Auto-report de fraîcheur** : tout appel M2M réussi vers une dépendance
+  déclarée (depends.yaml) met à jour `last_sync_at` côté Hub. Trois chemins
+  couverts : `call_discovered_service` (succès), livraison outbox (succès 2xx
+  uniquement — jamais sur l'enqueue, via callback `on_delivered`, sans import
+  circulaire), et transferts de fichiers (`hub_transfert`). Throttle
+  30 min / cible, fire-and-forget (`create_task`, zéro latence ajoutée),
+  garde atelier (slug `-ws`).
+- **Fix piggyback** : `report_sync` force le token M2M — sous contexte
+  utilisateur (`HUB_USER_TOKEN`), le report partait avec le token user et
+  était refusé 403 en silence par le Hub.
+- Tests : 3 nouveaux harnais pytest (report_sync forcé, notify/throttle/garde
+  atelier, outbox + transfert) — 523 passed.
+
+---
+
 ## [2.48.3] - 18 décembre 2026
 
 ### ⚡ Sécurité — bumps crypto Rust (12 alertes dependabot soldées)
