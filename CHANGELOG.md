@@ -1,3 +1,19 @@
+## [2.50.2] - 20 décembre 2026
+
+### 📦 Fix packaging — `__version.py` non régénéré à la release 2.50.1
+
+- L'image `poulidor/socle-api:2.50.1` embarquait le paquet incrusté
+  `hub_socle.__version__ = 2.50.0` : `scripts/sync_version.py` n'avait pas
+  été relancé après le bump VERSION de la 2.50.1 (piège documenté
+  REFERENCE-APP-FINE §8, déjà payé 2.30.2 → 2.30.4). Le **code** de la
+  2.50.1 (fix M2M 2xx) était complet dans l'image — seul le numéro rapporté
+  par `/api/health` (`socle_version`) était faux, pour toutes les apps
+  pinnées 2.50.1.
+- Release 2.50.2 = même contenu que 2.50.1 + version incrustée correcte
+  (`VERSION`, `backend/hub_socle/__version.py`, `frontend/package.json`
+  régénérés par `sync_version.py`). Les apps du parc peuvent re-pinner
+  `APP_SOCLE_VERSION=2.50.2` pour aligner leur `/api/health`.
+
 ## [2.50.1] - 20 décembre 2026
 
 ### 🔧 Fix M2M — call_discovered_service / call_hub_endpoint acceptent tout 2xx
