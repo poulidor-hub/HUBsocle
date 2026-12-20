@@ -1,3 +1,18 @@
+## [2.50.1] - 20 décembre 2026
+
+### 🔧 Fix M2M — call_discovered_service / call_hub_endpoint acceptent tout 2xx
+
+- Ces deux méthodes ne traitaient que `status_code == 200` comme succès :
+  un **201 Created** (écritures via outils d'agent — générateur
+  `app_tools` des apps fines) était loggé ❌ « Erreur appel service » et
+  renvoyé `None` à l'appelant, alors que l'écriture avait réussi côté
+  cible. L'agent croyait ses écritures échouées.
+- Fix : garde `200 <= status < 300` sur les deux méthodes + corps sans
+  JSON (204/200 vide) enveloppé `{"success": true, "status_code", …}`
+  au lieu d'une exception `json()`.
+- Tests : +5 (`test_hub_client_2xx.py` — 201/204/200/500 × les deux
+  méthodes) — suite complète 535 passed.
+
 ## [2.50.0] - 19 décembre 2026
 
 ### ⚡ Couche temps réel interne : emit_event + SSE + useLiveEvents

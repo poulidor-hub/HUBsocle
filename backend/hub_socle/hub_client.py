@@ -1890,7 +1890,10 @@ class HubClient:
                 **kwargs
             )
             
-            if response.status_code == 200:
+            if 200 <= response.status_code < 300:
+                # Tout 2xx est un succès — un 201 Created (écriture via
+                # outils d'agent) ne doit pas être traité en erreur
+                # (l'agent recevrait None alors que l'écriture a réussi).
                 logger.debug(f"✅ Réponse OK de {service_slug}")
                 # Fraîcheur vivante : un appel M2M réussi vers une dépendance
                 # déclarée date la synchro côté Hub. Point de hook unique —
@@ -1901,7 +1904,14 @@ class HubClient:
                     return response.content
                 if response_format == "stream":
                     return response
-                return response.json()
+                # 2xx sans corps JSON (204 No Content, 200 vide — réponses
+                # fréquentes des écritures) : json() lèverait — retour
+                # enveloppé plutôt qu'exception.
+                try:
+                    return response.json()
+                except Exception:
+                    return {"success": True, "status_code": response.status_code,
+                            "content": response.text[:500]}
             
             elif response.status_code == 401 and _retry_on_401:
                 # Token rejeté → resync et retry
@@ -2139,7 +2149,9 @@ class HubClient:
                 **kwargs
             )
             
-            if response.status_code == 200:
+            if 200 <= response.status_code < 300:
+                # Tout 2xx est un succès (201 Created inclus — écritures
+                # d'agent via /m2m/call).
                 # Essayer de parser en JSON, sinon retourner le contenu brut
                 try:
                     return response.json()
