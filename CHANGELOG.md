@@ -1,3 +1,8 @@
+## [2.50.3] - 23 décembre 2026
+
+### ⚡ Documentation
+- Badge README aligné sur la version courante (2.50.2 n'avait jamais été répercuté).
+
 ## [2.50.2] - 20 décembre 2026
 
 ### 📦 Fix packaging — `__version.py` non régénéré à la release 2.50.1
