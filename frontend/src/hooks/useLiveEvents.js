@@ -59,7 +59,7 @@ function decodeToken(token) {
  */
 export function useLiveEvents(mapping) {
   const appConfig = useConfig()
-  const { user, token, refreshAccessToken } = useAuth()
+  const { user, token, refreshAccessToken, notifyReconnected } = useAuth()
   const queryClient = useQueryClient()
 
   useEffect(() => {
@@ -78,6 +78,11 @@ export function useLiveEvents(mapping) {
         // On passe le token JWT en query param (?token=) pour l'auth.
         const sseUrl = `${appConfig.apiUrl}/api/events/stream?token=${encodeURIComponent(jwt)}`
         eventSource = new EventSource(sseUrl)
+
+        // Retour du flux interne : lever l'état « reconnexion » et rejouer
+        // les requêtes mises en file pendant l'indisponibilité (contrat
+        // session résiliente, cf. skill `resilient-session`).
+        eventSource.onopen = () => notifyReconnected()
 
         eventSource.onmessage = (event) => {
           let data

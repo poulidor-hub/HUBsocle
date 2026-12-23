@@ -55,7 +55,7 @@ export function useApiMutation({
 }) {
   const mutationOptions = { ...nestedMutationOptions, ...flatMutationOptions }
   const config = useConfig()
-  const { token, refreshAccessToken } = useAuth()
+  const { token, refreshAccessToken, replayAfterReconnect } = useAuth()
   const queryClient = useQueryClient()
 
   // Normalise les patchs optimistes en un tableau unique
@@ -106,7 +106,18 @@ export function useApiMutation({
         fetchOptions.body = JSON.stringify(body)
       }
 
-      let response = await fetch(url, fetchOptions)
+      const doFetch = () => fetch(url, fetchOptions)
+      let response
+      try {
+        response = await doFetch()
+      } catch (error) {
+        // Réseau mort (API en restart, timeout) : requête mise en attente et
+        // rejouée une fois à la reconnexion (contrat session résiliente,
+        // cf. skill `resilient-session`) — JAMAIS une déconnexion. Les patchs
+        // optimistes restent en place jusqu'à l'issue réelle du rejeu.
+        if (!token) throw error
+        response = await replayAfterReconnect(doFetch)
+      }
 
       if (response.status === 401 && token) {
         const refreshed = await refreshAccessToken()
