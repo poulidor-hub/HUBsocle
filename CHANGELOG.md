@@ -1,3 +1,9 @@
+## [2.51.0] - 23 décembre 2026
+
+### ⚡ Skills d'app (T2)
+- `.opencode/skills/` : HUBsocle devient la source de vérité des skills d'app (copiés du gabarit, 15 skills).
+- `migrate-app-template` réécrit : mise à jour d'app à la demande (skills depuis le principal, MCP principal, retrait des copies `hub_mcp` locales) — pas de passe de flotte.
+
 ## [2.50.3] - 23 décembre 2026
 
 ### ⚡ Documentation
