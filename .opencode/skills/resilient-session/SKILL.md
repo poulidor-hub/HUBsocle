@@ -101,15 +101,26 @@ Un changement sur ces fichiers se vérifie **sans tuer une session** :
 3. Refresh token volontairement révoqué (rotation forcée) : déconnexion
    propre — c'est le seul chemin automatique.
 
-Test unitaire type (harnais fetch mocké, à porté dans les tests front de l'app) :
+Test unitaire type (harnais fetch mocké + `vi.useFakeTimers()` — OBLIGATOIRE, sinon
+le backoff cumulé fait durer le test ~60 s en temps réel — à porter dans les tests
+front de l'app) :
 
 ```js
-// Réseau mort : pas de purge, pas de déconnexion.
+// Réseau mort : pas de purge, pas de déconnexion. `reconnecting` est true
+// PENDANT le cycle de backoff, false APRÈS épuisement (le client a renoncé
+// pour ce cycle ; tokens conservés dans les deux cas).
 fetch.mockRejectedValue(new TypeError('Failed to fetch'))
-await result.current.refreshAccessToken()
+const cycle = result.current.refreshAccessToken()   // PAS d'await encore
+await vi.advanceTimersByTimeAsync(3000)             // au cœur du backoff (1 s puis 2 s)
+expect(result.current.reconnecting).toBe(true)      // état « reconnexion » actif
+expect(localStorage.getItem('hub_refresh_token')).not.toBeNull()
+await vi.runAllTimersAsync()                        // épuise les 7 essais (~60 s simulés)
+expect(await cycle).toBe(false)
+expect(result.current.reconnecting).toBe(false)     // cycle terminé : état levé
 expect(localStorage.getItem('hub_token')).not.toBeNull()
 expect(localStorage.getItem('hub_refresh_token')).not.toBeNull()
-expect(result.current.reconnecting).toBe(true)
+// Après épuisement, l'app n'a rien à faire : le PROCHAIN échec réseau ou 401
+// (requête, refresh proactif, retour SSE) relance un cycle complet.
 
 // 401 explicite : purge + déconnexion.
 fetch.mockResolvedValue(ok({ status: 401 }))
@@ -120,9 +131,20 @@ expect(localStorage.getItem('hub_refresh_token')).toBeNull()
 ## Limites (à connaître, pas à contourner)
 
 - **Redémarrage > ~60 s** : après épuisement du backoff le cycle s'arrête
-  (tokens conservés) ; la reprise se fait au prochain déclencheur (refresh
-  proactif, 401 d'une requête, retour SSE). L'utilisateur peut aussi recharger
-  la page : la restauration silencieuse au boot rejoue le refresh.
+  (tokens conservés) et `reconnecting` **repasse à `false`** — le client a
+  renoncé POUR CE CYCLE, l'état « reconnexion » n'est pas maintenu à l'infini.
+  La reprise se fait au prochain déclencheur (refresh proactif, 401 d'une
+  requête, retour SSE) : chaque nouvel échec réseau relance un cycle complet.
+  L'app n'a rien à faire ; elle peut afficher une erreur de données en
+  attendant. L'utilisateur peut aussi recharger la page : la restauration
+  silencieuse au boot rejoue le refresh.
+- **Rejeu ≠ idempotence** : le client rejoue **une seule fois** chaque requête
+  en file (jamais deux), mais le rejeu d'une POST/PUT/DELETE dont la première
+  exécution a peut-être été **traitée** (réponse perdue pendant la coupure)
+  peut dupliquer l'effet de bord — la file ne distingue pas GET des écritures.
+  Pour les endpoints non idempotents sensibles (paiement, double envoi),
+  prévoir une garde côté serveur (idempotency-key) ; ne pas « corriger » ça
+  côté client en cassant le contrat de rejeu.
 - **Boot pendant une indisponibilité** : la restauration reste en état
   « Connexion au Hub… » pendant le backoff, puis l'écran de connexion
   s'affiche — tokens conservés, un clic (ou le retour du Hub) restaure.

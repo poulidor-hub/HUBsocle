@@ -1,3 +1,41 @@
+## [2.52.0] - 24 décembre 2026
+
+### 🔐 Contrat de session résiliente — un échec réseau ne déconnecte JAMAIS
+
+- **Incident** : à chaque redémarrage du Hub ou de l'API d'une app, les
+  clients front déconnectaient leurs utilisateurs (« Session expirée ») —
+  le refresh du token échouait pour une raison RÉSEAU (API injoignable,
+  timeout, 5xx derrière un proxy) et le code traitait tout échec comme un
+  token révoqué.
+- **Contrat validé**, codifié dans le nouveau skill d'app `resilient-session` :
+  - échec réseau / 5xx → **retry du refresh avec backoff** (1 s → 30 s, 7
+    essais), tokens conservés, état « reconnexion » exposé (`reconnecting`
+    via `useAuth()`) — **jamais de déconnexion** ;
+  - seuls des **401/403 explicites** du endpoint d'auth (token révoqué/
+    expiré — le Hub ne renvoie que du 401 sur `/api/auth/token/refresh`)
+    déconnectent ;
+  - les **requêtes en vol** pendant l'indisponibilité sont **mises en
+    attente** (`replayAfterReconnect`) et **rejouées** après reconnexion
+    (retour du flux SSE ou refresh réussi) ; délai borné (2 min) ;
+  - **reconnexion SSE basique inchangée** (recovery 10 s / 30 s, token
+    re-lu du localStorage) — le `onopen` lève seulement l'état et rejoue
+    la file.
+- **Implémentation socle** (`frontend/src`) :
+  - `context/AuthContext.jsx` : refresh **single-flight** (cycle partagé par
+    les 401 en rafale au lieu de `false` immédiat), classification
+    `classifyAuthResponse` (ok / rejet / transitoire), backoff plafonné,
+    file de rejeu + `notifyReconnected`, `renewFromHub` non déconnectant en
+    échec réseau, rattrapage 30 s à l'expiration au lieu du logout aveugle ;
+  - `hooks/useApiQuery.js`, `hooks/useApiMutation.js` : mise en file des
+    fetchs en échec réseau (rejeu unique à la reconnexion) ;
+  - `hooks/useLiveEvents.js` : `onopen` → levée d'état + rejeu.
+- Le gabarit `HUBapp_TEMPLATE_base` n'emmène aucun client auth propre : il
+  consomme `@poulidor/hub-socle` (lien `file:`) et hérite du contrat avec sa
+  dépendance. SPEC d'application + tests : rapport G2
+  (`.superpowers/sdd/2026-12-23-audit-parc-vague1/task-g2-socle-session-report.md`).
+- **À suivre côté méta** (hors dépôt) : ajouter `resilient-session` au
+  tableau `SKILLS` de `scripts/sync-app-skills.sh` pour la propagation parc.
+
 ## [2.51.0] - 23 décembre 2026
 
 ### ⚡ Skills d'app (T2)
