@@ -23,7 +23,7 @@ import { formatApiError } from './apiError'
  */
 export function useApiQuery({ queryKey, endpoint, params, auth = false, queryOptions: nestedQueryOptions = {}, ...flatQueryOptions }) {
   const config = useConfig()
-  const { token, refreshAccessToken } = useAuth()
+  const { token, refreshAccessToken, replayAfterReconnect } = useAuth()
   // Même piège que useApiMutation : la forme imbriquée documentée
   // `queryOptions: { refetchInterval: ... }` tombait dans le rest-spread et
   // n'était JAMAIS appliquée à useQuery (le polling du chat ne tournait pas).
@@ -52,7 +52,17 @@ export function useApiQuery({ queryKey, endpoint, params, auth = false, queryOpt
         return h
       }
 
-      let response = await fetch(url, { headers: makeHeaders(token) })
+      const doFetch = () => fetch(url, { headers: makeHeaders(token) })
+      let response
+      try {
+        response = await doFetch()
+      } catch (error) {
+        // Réseau mort (API en restart, timeout) : requête mise en attente et
+        // rejouée une fois à la reconnexion (contrat session résiliente,
+        // cf. skill `resilient-session`) — JAMAIS une déconnexion.
+        if (!token) throw error
+        response = await replayAfterReconnect(doFetch)
+      }
 
       if (response.status === 401 && token) {
         const refreshed = await refreshAccessToken()
