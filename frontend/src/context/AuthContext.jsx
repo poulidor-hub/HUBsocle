@@ -78,10 +78,12 @@ const TOKEN_REFRESH_LOCK = 'hub-token-refresh'
 // ===== Contrat de session résiliente (2.52.0) =====
 // Un échec RÉSEAU (Hub/API en redémarrage, timeout, 5xx derrière un proxy)
 // ne doit JAMAIS déconnecter : retry du refresh avec backoff, tokens
-// conservés, état « reconnexion » exposé à l'UI. Seuls des 401/403
-// EXPLICITES du endpoint d'authentification (token révoqué/expiré — le Hub
-// ne renvoie que du 401 sur /api/auth/token/refresh, cf. HUB_base
-// hub/app/routes/auth.py) déconnectent. Détail du contrat : skill
+// conservés, état « reconnexion » exposé à l'UI (activé pendant le backoff
+// d'un cycle de refresh, abaissé en fin de cycle). Seuls des 401/403
+// EXPLICITES du endpoint de REFRESH (token révoqué/expiré — le Hub ne
+// renvoie que du 401 sur /api/auth/token/refresh, cf. HUB_base
+// hub/app/routes/auth.py) déconnectent ; un refus du lancement d'app
+// (renewFromHub) n'est jamais une déconnexion de session. Détail : skill
 // `resilient-session`.
 const REFRESH_BACKOFF_MS = [1000, 2000, 4000, 8000, 15000, 30000]
 // Attente maximale d'une requête mise en file pendant l'indisponibilité
@@ -93,7 +95,11 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // Classifie l'issue HTTP d'un appel d'authentification Hub :
 //  - 'ok'          → succès ;
-//  - 'rejet'       → 401/403 explicites : la session est morte côté Hub ;
+//  - 'rejet'       → 401/403 explicites : à lire selon l'endpoint — sur
+//    /token/refresh, la session est morte côté Hub (déconnexion) ; sur le
+//    lancement d'app, un 401 dit « jeton d'accès expiré/invalide » (récupérable
+//    par refresh) et un 403 « app refusée » (session Hub intacte) — jamais
+//    une déconnexion de session ;
 //  - 'transitoire' → tout le reste (5xx, 429, 502 pendant un restart) :
 //    jamais déconnectant, retry avec backoff.
 function classifyAuthResponse(response) {
@@ -132,7 +138,7 @@ export function AuthProvider({ children }) {
   const [restoring, setRestoring] = useState(() => !user && boot.hasRefreshToken)
   const [ssoChecking, setSsoChecking] = useState(() => !user && !boot.hasRefreshToken)
   // État « reconnexion » : un cycle de refresh est en retry backoff parce
-  // que le Hub est injoignable (JAMAIS levé sur un 401/403, qui déconnecte).
+  // que le Hub est injoignable (JAMAIS activé sur un 401/403, qui déconnecte).
   // Les apps peuvent l'afficher (bandeau « Reconnexion... ») via useAuth().
   const [reconnecting, setReconnecting] = useState(false)
 
@@ -160,7 +166,8 @@ export function AuthProvider({ children }) {
     }
   }, [])
 
-  // Signal de reconnexion : lève l'état et rejoue la file. Appelé au retour
+  // Signal de reconnexion : abaisse l'état « reconnexion » et rejoue la
+  // file. Appelé au retour
   // du flux SSE Hub (onopen) et du flux interne (useLiveEvents), et après
   // chaque refresh réussi.
   const notifyReconnected = useCallback(() => {
@@ -188,9 +195,9 @@ export function AuthProvider({ children }) {
   )
 
   // (le useEffect « Décoder et vérifier le token » est posé PLUS BAS, après
-  // les définitions de logout/renewFromHub qu'il référence dans ses deps —
-  // placé avant, il déclenchait un TDZ « Cannot access 'x' before
-  // initialization » au premier render, cf. app pilote 05a2aff.)
+  // les définitions de logout/renewFromHub/refreshAccessToken qu'il référence
+  // dans ses deps — placé avant, il déclenchait un TDZ « Cannot access 'x'
+  // before initialization » au premier render, cf. app pilote 05a2aff.)
 
   // Sync inter-onglets : quand un autre onglet de la même app met à jour le
   // token dans localStorage (rotation sous verrou), adopter la nouvelle
@@ -240,18 +247,43 @@ export function AuthProvider({ children }) {
     window.location.href = hubLogoutUrl
   }, [appConfig.hubFrontendUrl, purgeLocalTokens])
 
+  // Retour au Hub SANS déconnexion : la session Hub reste valide, mais CETTE
+  // app ne peut plus s'ouvrir pour cet utilisateur. Navigation vers la racine
+  // du Hub (dashboard si la session Hub vit, écran de connexion sinon).
+  // - Jamais `action=logout` : la page du Hub l'interprète comme une
+  //   déconnexion (« Déconnecté », fermeture de l'onglet) pour un utilisateur
+  //   toujours connecté au Hub (HUB_base, frontend/public/js/modules/init.js).
+  // - Jamais `?callback=` : la page SSO du Hub tenterait le lancement, le
+  //   verrait refuser et rebondirait vers l'app avec le seul jeton de session
+  //   (fallback « access seul », auth-navigation.js).
+  // Jetons locaux intacts : ce n'est pas une fin de session — la déconnexion
+  // reste le fait de logout() ou du cycle de refresh.
+  const returnToHub = useCallback(() => {
+    console.log('↩️ Retour au Hub — lancement refusé, session Hub conservée')
+    window.location.href = appConfig.hubFrontendUrl
+  }, [appConfig.hubFrontendUrl])
+
   // Renouvelle le token via le « lancement » HUB (comme un clic sur l'icône
   // de l'app dans le catalogue) : le Hub délivre un access token frais ET un
-  // refresh token dédié — re-délivrance SILENCIEUSE à l'expiration, utile
+  // refresh token dédié — re-délivrance SILENCIEUSE, utile
   // aux longs traitements (ex. captures de centaines de pages), sans tuer la
   // session OIDC du Hub (~8 h). Porté de l'app Contrôle-TG (prod 04/12/2026 :
   // jeton de 30 min, lancement sans refresh — logout() tuait la session Hub
   // « pour de bon » et fermait la fenêtre en plein travail).
   //
-  // Contrat 2.52.0 : un échec réseau/5xx retourne false SANS toucher aux
-  // tokens (l'appelant retente — cf. effet d'expiration) ; seul un 401/403
-  // explicite du endpoint de lancement déconnecte (logout interne, même
-  // convention que refreshAccessToken).
+  // Le lancement EXIGE un jeton d'accès valide : à un jeton expiré, le Hub
+  // répond 401. Ce n'est donc pas la voie de renouvellement d'un jeton expiré
+  // (cf. refreshAccessToken) mais un appoint quand la session doit repasser
+  // par le Hub. Contrat de session résiliente (2.52.0) : un refus du
+  // lancement n'est JAMAIS une déconnexion de session —
+  //  - réseau mort / 5xx → false, jetons intacts, aucune navigation ;
+  //  - 401 (jeton d'accès expiré, invalide ou révoqué) → false, jetons
+  //    intacts, aucune navigation : tant qu'un refresh token existe, seul le
+  //    cycle de refresh tranche (401/403 explicite de /api/auth/token/refresh).
+  //    L'appelant décide, comme avant 2.52.0 ;
+  //  - 403 (« Application désactivée », « Accès refusé à l'application »,
+  //    « Utilisateur désactivé ») → false et retour au Hub sans `action=logout`
+  //    (returnToHub) : la session Hub est valide, l'app ne l'est plus pour lui.
   const renewFromHub = useCallback(async () => {
     try {
       const jeton = token || localStorage.getItem(config.storageKeys.accessToken)
@@ -262,8 +294,12 @@ export function AuthProvider({ children }) {
       )
       const outcome = classifyAuthResponse(response)
       if (outcome === 'rejet') {
-        console.error('❌ Lancement HUB refusé (401/403) — token révoqué, déconnexion')
-        logout()
+        if (response.status === 403) {
+          console.warn('⚠️ Lancement HUB refusé (403 : app désactivée ou accès refusé) — retour au Hub, sans déconnexion')
+          returnToHub()
+          return false
+        }
+        console.warn('⚠️ Lancement HUB refusé (401 : jeton d\'accès expiré ou invalide) — jetons conservés, le cycle de refresh tranche')
         return false
       }
       if (outcome !== 'ok') {
@@ -284,37 +320,7 @@ export function AuthProvider({ children }) {
       console.warn('Renouvellement HUB impossible :', exc)
       return false
     }
-  }, [token, hubApiUrl, logout])
-
-  // Décoder et vérifier le token quand il change (après refresh par ex.).
-  // Placé APRÈS les définitions de logout/renewFromHub : référencés dans le
-  // tableau de deps, ils déclenchaient un TDZ « Cannot access 'x' before
-  // initialization » au premier render (régression 05a2aff côté app pilote).
-  // À l'EXPIRATION : re-délivrance SILENCIEUSE (renewFromHub). Un échec
-  // transitoire (Hub en redémarrage) ne déconnecte JAMAIS (contrat 2.52.0) —
-  // rattrapage 30 s tant que des tokens locaux existent ; seul le rejet
-  // explicite (401/403, géré dans renewFromHub) déconnecte.
-  useEffect(() => {
-    if (!token) return
-    const decoded = decodeToken(token)
-    if (decoded && decoded.exp) {
-      const now = Math.floor(Date.now() / 1000)
-      if (decoded.exp > now) {
-        setUser(decoded)
-      } else {
-        let catchupTimer = null
-        renewFromHub().then((ok) => {
-          if (!ok && localStorage.getItem(config.storageKeys.accessToken)) {
-            console.warn('⚠️ Renouvellement HUB indisponible — rattrapage dans 30s')
-            catchupTimer = setTimeout(() => renewFromHub(), 30000)
-          }
-        })
-        return () => {
-          if (catchupTimer) clearTimeout(catchupTimer)
-        }
-      }
-    }
-  }, [token, renewFromHub, logout])
+  }, [token, hubApiUrl, returnToHub])
 
   const refreshAccessToken = useCallback(async (quiet = false) => {
     const readStoredRefresh = () => localStorage.getItem(config.storageKeys.refreshToken)
@@ -342,7 +348,13 @@ export function AuthProvider({ children }) {
       for (let attempt = 0; ; attempt++) {
         // Garde : les tokens ont été purgés pendant notre backoff (logout,
         // purge par un autre onglet) — le cycle n'a plus de raison d'être.
-        if (!readStoredRefresh()) return false
+        // L'état « reconnexion » retombe avec lui : sans ça, le bandeau
+        // persiste dans un onglet dont un AUTRE s'est déconnecté (la synchro
+        // inter-onglets ignore une suppression, elle n'adopte que les écrits).
+        if (!readStoredRefresh()) {
+          setReconnecting(false)
+          return false
+        }
 
         const outcome = await runLocked(async () => {
           if (attempt > 0) {
@@ -403,7 +415,8 @@ export function AuthProvider({ children }) {
         })
 
         if (outcome === 'ok') {
-          // Reconnexion : lever l'état et rejouer les requêtes en attente.
+          // Reconnexion : abaisser l'état « reconnexion » et rejouer les
+          // requêtes en attente.
           notifyReconnected()
           return true
         }
@@ -444,6 +457,56 @@ export function AuthProvider({ children }) {
     }
   }, [hubApiUrl, logout, purgeLocalTokens, notifyReconnected])
 
+  // Décoder et vérifier le token quand il change (après refresh par ex.).
+  // Placé APRÈS les définitions de logout/renewFromHub/refreshAccessToken :
+  // référencés dans le tableau de deps, ils déclenchaient un TDZ « Cannot
+  // access 'x' before initialization » au premier render (régression 05a2aff
+  // côté app pilote).
+  //
+  // À l'EXPIRATION (jeton d'accès déjà expiré au chargement : onglet restauré,
+  // F5 après suspension) : renouvellement par le CYCLE DE REFRESH (jeton de
+  // refresh + rotation) quand un refresh token existe. Jamais par le
+  // lancement HUB dans ce cas : il exige un jeton d'accès VALIDE et répond 401
+  // à un jeton expiré — le logout aveugle qui suivait déconnectait l'utilisateur
+  // du Hub alors que son refresh token valide avait restauré la session. Le
+  // lancement reste le dernier recours, sans aucun refresh token.
+  //
+  // Ni l'un ni l'autre ne déconnecte sur échec transitoire (contrat 2.52.0) :
+  // rattrapage 30 s tant que des jetons locaux existent. La déconnexion reste
+  // le fait du cycle de refresh — appelé en mode `quiet` ici (au chargement) :
+  // un refresh token révoqué se termine en purge silencieuse, l'auto-SSO du
+  // boot prend le relais, jamais en redirection `action=logout`.
+  useEffect(() => {
+    if (!token) return
+    const decoded = decodeToken(token)
+    if (decoded && decoded.exp) {
+      const now = Math.floor(Date.now() / 1000)
+      if (decoded.exp > now) {
+        setUser(decoded)
+      } else {
+        const renew = localStorage.getItem(config.storageKeys.refreshToken)
+          ? () => refreshAccessToken(true)
+          : renewFromHub
+        let catchupTimer = null
+        let cancelled = false
+        renew().then((ok) => {
+          // L'effet a été nettoyé pendant l'appel (le jeton a changé) :
+          // l'effet re-exécuté gère son propre rattrapage — aucun timer
+          // orphelin ne doit partir 30 s plus tard.
+          if (cancelled) return
+          if (!ok && localStorage.getItem(config.storageKeys.accessToken)) {
+            console.warn('⚠️ Renouvellement indisponible — rattrapage dans 30s')
+            catchupTimer = setTimeout(renew, 30000)
+          }
+        })
+        return () => {
+          cancelled = true
+          if (catchupTimer) clearTimeout(catchupTimer)
+        }
+      }
+    }
+  }, [token, renewFromHub, refreshAccessToken])
+
   // Refresh proactif du token AVANT expiration (place APRES refreshAccessToken)
   useEffect(() => {
     if (!token) return
@@ -459,9 +522,14 @@ export function AuthProvider({ children }) {
     console.log(`⏰ Refresh token programmé dans ${Math.round(refreshBefore / 1000)}s (exp dans ${expiresIn}s)`)
 
     let catchupTimer = null
+    let cancelled = false
     const timer = setTimeout(() => {
       console.log('🔄 Refresh proactif du token...')
       refreshAccessToken().then((ok) => {
+        // L'effet a été nettoyé pendant l'appel (le jeton a changé) :
+        // l'effet re-exécuté reprogramme son propre rattrapage — aucun timer
+        // orphelin ne doit partir 30 s plus tard.
+        if (cancelled) return
         if (!ok && localStorage.getItem(config.storageKeys.accessToken)) {
           // Rattrapage 30 s : un échec transitoire (Hub en redémarrage…) ne
           // doit pas laisser le token expirer sans retry — c'est ce silence
@@ -475,6 +543,7 @@ export function AuthProvider({ children }) {
     }, refreshBefore)
 
     return () => {
+      cancelled = true
       clearTimeout(timer)
       if (catchupTimer) clearTimeout(catchupTimer)
     }
@@ -600,7 +669,7 @@ export function AuthProvider({ children }) {
         
         eventSource.onopen = () => {
           console.log('✅ SSE connecté - écoute des changements de permissions')
-          // Retour du Hub : lever l'état « reconnexion » et rejouer les
+          // Retour du Hub : abaisser l'état « reconnexion » et rejouer les
           // requêtes mises en file pendant l'indisponibilité (contrat 2.52.0).
           notifyReconnected()
         }
