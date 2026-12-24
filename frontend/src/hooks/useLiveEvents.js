@@ -79,7 +79,7 @@ export function useLiveEvents(mapping) {
         const sseUrl = `${appConfig.apiUrl}/api/events/stream?token=${encodeURIComponent(jwt)}`
         eventSource = new EventSource(sseUrl)
 
-        // Retour du flux interne : lever l'état « reconnexion » et rejouer
+        // Retour du flux interne : abaisser l'état « reconnexion » et rejouer
         // les requêtes mises en file pendant l'indisponibilité (contrat
         // session résiliente, cf. skill `resilient-session`).
         eventSource.onopen = () => notifyReconnected()
