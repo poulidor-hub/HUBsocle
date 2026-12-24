@@ -423,7 +423,7 @@ expiré au chargement valaient déconnexion).
 | **Rafraîchissement** | `refreshAccessToken()` : un seul cycle à la fois (single-flight — les 401 en rafale partagent le cycle et rejouent au jeton frais), verrou inter-onglets `navigator.locks`. Échec réseau, 5xx, 429 → **backoff 1 s → 2 s → 4 s → 8 s → 15 s → 30 s, 7 essais** (≈ 60 s), jetons conservés ; `reconnecting` vaut `true` pendant le backoff, `false` en fin de cycle. |
 | **Déconnexion** | 401/403 explicites de `/api/auth/token/refresh` seulement → `logout()` (purge + redirection Hub `?action=logout`) ; au chargement (restauration silencieuse), purge locale sans redirection puis auto-SSO. L'événement SSE `force_logout` (admin) est l'autre voie, dédiée. |
 | **File de rejeu** | `authFetch`, `useApiQuery`, `useApiMutation` : un `fetch` en échec réseau (requête en vol) est mis en file (`replayAfterReconnect`) et **rejoué une fois** à la reconnexion (`notifyReconnected` : `onopen` du flux SSE Hub ou interne, ou refresh réussi). **Bornée à 2 min** : au-delà, rejet (`Error('Hub injoignable — requête abandonnée après attente de reconnexion')`), TanStack Query reprend la main avec son propre retry. Un 401 d'une requête applicative attend le cycle de refresh partagé, puis rejoue au jeton frais. Sur déconnexion, la file est rejetée (`Session terminée — requête abandonnée`). |
-| **Expiration du jeton d'accès** | Refresh proactif 2 min avant `exp` (minimum 10 s). Jeton déjà expiré au chargement (onglet restauré, F5 après suspension) : **refresh token** → cycle de refresh ; **sans refresh token** → auto-SSO du boot, exactement comme sans aucun jeton (redirection `?callback=` si le Hub est joignable via `health/detailed`, jamais `action=logout`), et lancement HUB (`renewFromHub`) en dernier recours. Échec transitoire → rattrapage **unique** à 30 s, jetons conservés, aucune déconnexion. |
+| **Expiration du jeton d'accès** | Renouvellement proactif 2 min avant `exp` (minimum 10 s) : par le cycle de refresh quand un refresh token existe ; **sans refresh token** par le lancement HUB, le jeton d'accès étant encore valide (200 → jetons complets, 403 → retour au Hub, 401 → auto-SSO, réseau / 5xx → rattrapage unique à 30 s) ; rien si la session a été purgée ailleurs. Jeton déjà expiré au chargement (onglet restauré, F5 après suspension) : **refresh token** → cycle de refresh ; **sans refresh token** → auto-SSO du boot, exactement comme sans aucun jeton (redirection `?callback=` si le Hub est joignable via `health/detailed`, jamais `action=logout`), et lancement HUB (`renewFromHub`) en dernier recours. Échec transitoire → rattrapage **unique** à 30 s, jetons conservés, aucune déconnexion. |
 | **Lancement HUB** (`renewFromHub`) | Exige un jeton d'accès **valide** (401 sur un jeton expiré) : ce n'est pas la voie de renouvellement d'un jeton expiré. Réseau / 5xx / 401 → `false`, jetons intacts, aucune navigation. **403** (application désactivée, accès refusé, utilisateur désactivé) → `false` et **retour à la racine du Hub sans `action=logout`** : session Hub conservée. |
 
 **Limites connues** (choix de conception, à connaître avant d'afficher une UI) :
@@ -442,11 +442,12 @@ expiré au chargement valaient déconnexion).
 - **Redémarrage > ~60 s** : le cycle s'arrête après 7 essais (jetons conservés,
   `reconnecting` abaissé) ; le prochain déclencheur (refresh proactif, 401,
   retour SSE) relance un cycle.
-- **Sans refresh token, l'auto-SSO ne vient que du chargement** : dans un
-  onglet déjà ouvert dont le jeton expire sans refresh token, rien ne le
-  relance (le refresh proactif n'a pas de jeton de refresh à présenter, aucun
-  lancement n'est tenté) et l'onglet conserve un jeton mort, requêtes en 401,
-  jusqu'au rechargement de la page.
+- **Session « accès seul » dans un onglet sans refresh token** (comportement
+  voulu) : le renouvellement proactif repasse par le lancement HUB ; un 403 du
+  Hub (application désactivée, accès refusé) ramène l'utilisateur à la racine
+  du Hub à l'échéance du renouvellement (environ 13 minutes après l'ouverture
+  pour un jeton de 15 minutes), session Hub conservée, au lieu de rester dans
+  une app en échec jusqu'au rechargement.
 
 **Tests** : la suite versionnée du contrat vit dans le socle — `cd frontend &&
 npm test` (`frontend/tests/session/`, runner natif `node --test`, seule
