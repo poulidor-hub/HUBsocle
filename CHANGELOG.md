@@ -1,3 +1,61 @@
+## [2.52.1] - 24 décembre 2026
+
+### ⚡ Fix contrat de session — un refus du lancement HUB ne déconnecte plus
+
+- **`renewFromHub` (lancement HUB) ne déconnecte plus** : il appelait `logout()`
+  sur un 401/403 de `POST /api/auth/apps/{slug}/launch`. Un 403 y signifie
+  « Application désactivée » ou « Accès refusé à l'application » (session Hub
+  intacte), un 401 « jeton d'accès expiré » (récupérable par refresh) — un rôle
+  retiré sur une app fermait l'onglet sur un écran « Déconnecté ». Désormais :
+  401 → `false`, jetons intacts, aucune navigation (seul le cycle de refresh
+  tranche) ; 403 → `false` et **retour à la racine du Hub sans `action=logout`**
+  (session Hub conservée) ; réseau / 5xx inchangés.
+- **Onglet sans refresh token** : le renouvellement proactif (2 min avant
+  l'expiration) appelait le cycle de refresh, qui n'avait aucun jeton à
+  présenter — le jeton expirait, les requêtes passaient en 401 et l'onglet
+  gardait une session de façade jusqu'au rechargement. Il passe désormais par
+  le lancement HUB, le jeton d'accès étant encore valide : 200 → jetons complets
+  (accès + refresh token dédié) ; 403 → retour au Hub ; 401 (jeton déjà mort)
+  → auto-SSO, comme un boot sans jeton ; réseau / 5xx → rattrapage inchangé.
+  Rien n'est relancé si la session a été purgée dans un autre onglet. Effet
+  voulu : une session « accès seul » est ramenée à la racine du Hub à l'échéance
+  du renouvellement (environ 13 minutes après l'ouverture pour un jeton de
+  15 minutes).
+- **Expiration du jeton d'accès au chargement** (onglet restauré, F5 après
+  suspension) : le renouvellement passe par le **cycle de refresh** (jeton de
+  refresh + rotation) quand un refresh token existe. Le lancement HUB, qui exige
+  un jeton d'accès valide, y répondait 401 et déclenchait un logout alors que le
+  refresh token valide avait restauré la session ; il ne reste qu'un dernier
+  recours, sans aucun refresh token. Au chargement, un refresh token révoqué se
+  termine en purge silencieuse puis auto-SSO (plus de redirection `action=logout`).
+- **Multi-onglets** : l'état « reconnexion » est abaissé quand un cycle de
+  refresh s'arrête parce que les jetons ont été purgés par un autre onglet (le
+  bandeau « Reconnexion… » y restait affiché).
+- **Timers de rattrapage** : un effet nettoyé pendant l'appel (le jeton a
+  changé) n'arme plus son rattrapage 30 s — plus d'appel redondant.
+- **Tests** : nouvelle suite versionnée du contrat de session —
+  `frontend/tests/session/`, runner natif `node --test`, 47 scénarios (le vrai
+  `AuthContext.jsx` et les vrais hooks contre un monde simulé : horloge
+  virtuelle, `fetch`, `localStorage`, `EventSource`). `cd frontend && npm test` ;
+  job CI `frontend-session`. Seule devDependency ajoutée : `esbuild`
+  (transformation du JSX) ; aucune dépendance runtime pour les apps, le paquet
+  npm est inchangé (publié avec `"files": ["src"]`).
+- **CI** : le job pytest installe `pip install -e backend` — l'extra `dev`
+  n'existe pas (les outils de test sont des dépendances runtime du socle, par
+  conception).
+- **Documentation** : skill `resilient-session` aligné (contrat du lancement
+  HUB, expiration, renouvellement proactif avec et sans refresh token,
+  vocabulaire « activer / abaisser » l'état « reconnexion », limites connues :
+  aucun signal d'interface pour une requête applicative en attente seule, rejeu
+  des mutations non idempotentes) ; `docs/REFERENCE-APP-FINE.md` §10 « Contrat
+  de session résiliente » ; skill `hub-mcp-usage` (catalogue dans
+  `HUBapp_TEMPLATE_base/docs/HUB_MCP.md`, 66 outils, profils `everyday` /
+  `support` / `full`, liste « mode app » corrigée) ; skill `migrate-app-template`
+  (référence à `skills.lock.json` retirée) ; README et CONTRIBUTING (tests
+  frontend, CI, commande d'installation backend).
+- **Liens publics** : `CONTRIBUTING.md` et `SECURITY.md` pointent vers le
+  méta-repo public au lieu de l'organisation privée.
+
 ## [2.52.0] - 24 décembre 2026
 
 ### 🔐 Contrat de session résiliente — un échec réseau ne déconnecte JAMAIS
