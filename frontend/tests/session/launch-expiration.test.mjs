@@ -14,6 +14,10 @@
 //   - sans refresh token, un jeton expiré au chargement suit exactement le
 //     chemin d'un boot sans jetons : auto-SSO du boot (redirection `?callback=`
 //     si le Hub est joignable, jamais `action=logout`), écran de connexion sinon ;
+//   - dans un onglet déjà ouvert sans refresh token, le renouvellement
+//     proactif à T−120 s passe par le lancement HUB (le jeton d'accès est
+//     encore valide) : 200 → jetons complets, 403 → retour au Hub, 401 →
+//     auto-SSO, réseau / 5xx → rattrapage inchangé ;
 //   - le rattrapage 30 s ne déconnecte jamais tant que le refresh est accepté,
 //     et n'est pas armé par un effet déjà nettoyé.
 // Scénarios S10–S11 repris du harnais d'audit de la 2.52.0 (attentes corrigées
@@ -215,6 +219,99 @@ test('S11g — chargement sans refresh token, jeton expiré, Hub non joignable s
   w.done()
 })
 
+// ── renouvellement proactif sans refresh token (onglet déjà ouvert) ───────────
+// Miroir du renouvellement proactif à T−120 s des sessions avec refresh token.
+
+const SOON = (w) => w.tokenIn(130) // expire à 130 s → renouvellement proactif à 10 s
+
+test('S14a — sans refresh token, renouvellement proactif à T−120 s par le lancement HUB : jetons complets', async () => {
+  const w = await world()
+  const access = SOON(w)
+  const { v } = await w.mount({ access, refresh: null })
+  await w.advance(9000)
+  w.check('rien avant l\'échéance (10 s)', w.callsOf('launch').length, 0)
+  await w.advance(1000)
+  await w.ticks()
+  const launch = w.callsOf('launch')
+  w.check('1 lancement à T−120 s, portant le jeton d\'accès encore valide',
+    [launch.map((c) => c.at), launch[0]?.headers.Authorization], [[10000], `Bearer ${access}`])
+  w.check('jetons complets : accès + refresh token dédié', w.tokens(), [TOKENS.A1, 'RL1'])
+  w.check('aucun appel de refresh (aucun refresh token à présenter)', w.callsOf('refresh').length, 0)
+  w.check('aucune navigation', w.navigations(), [])
+  w.check('session toujours authentifiée', v().isAuthenticated, true)
+  // Le renouvellement suivant (nouveau jeton, exp +2 h) bascule sur le cycle de refresh.
+  await w.advance(7080000)
+  w.check('le renouvellement suivant passe par le cycle de refresh (refresh token dédié)',
+    w.callsOf('refresh').map((c) => [c.at, c.body]), [[7080000, '{"refresh_token":"RL1"}']])
+  w.check('toujours un seul lancement', w.callsOf('launch').length, 1)
+  w.done()
+})
+
+test('S14b — sans refresh token, lancement proactif refusé (403) : retour au Hub sans action=logout, aucun rattrapage', async () => {
+  const w = await world({ launch: () => resp(403, { detail: 'Accès refusé à l\'application mon-app' }) })
+  const { v } = await w.mount({ access: SOON(w), refresh: null })
+  await w.advance(10000)
+  await w.ticks()
+  w.check('1 lancement à T−120 s', w.callsOf('launch').map((c) => c.at), [10000])
+  w.check('retour à la racine du Hub', w.navigations(), [HUB])
+  w.check('jamais action=logout', /action=logout/.test(w.nav() ?? ''), false)
+  await w.advance(120000)
+  w.check('aucun rattrapage (l\'utilisateur quitte l\'app)', w.callsOf('launch').length, 1)
+  w.check('toujours une seule navigation', w.navigations().length, 1)
+  w.done()
+})
+
+test('S14c — sans refresh token, lancement proactif refusé (401 : jeton déjà mort) : auto-SSO sans sonde, une seule navigation', async () => {
+  const w = await world({ launch: () => resp(401, { detail: 'Token expiré' }) })
+  const { v } = await w.mount({ access: SOON(w), refresh: null })
+  await w.advance(10000)
+  await w.ticks()
+  w.check('1 lancement à T−120 s', w.callsOf('launch').map((c) => c.at), [10000])
+  w.check('redirection SSO vers le Hub (callback), jamais action=logout', w.navigations(), [LOGIN_URL])
+  w.check('aucune sonde health/detailed (le Hub vient de répondre)', w.callsOf('app').map((c) => c.url), [])
+  w.check('drapeau anti-boucle posé pour cet onglet', sessionStorage.getItem('hub_sso_auto_done') !== null, true)
+  await w.advance(120000)
+  w.check('aucun rattrapage après l\'auto-SSO', w.callsOf('launch').length, 1)
+  w.check('toujours une seule navigation', w.navigations().length, 1)
+  w.done()
+})
+
+test('S14d — sans refresh token, lancement proactif 401 alors que l\'auto-SSO a déjà été tenté dans cet onglet : aucune navigation', async () => {
+  // Garde anti-boucle : après une tentative d'auto-SSO, un retour dans cet
+  // onglet (bouton précédent, page restaurée) ne doit pas reboucler vers le Hub.
+  // Le drapeau est posé APRÈS le montage : une session établie le retire.
+  const w = await world({ launch: () => resp(401, { detail: 'Token expiré' }) })
+  const { v } = await w.mount({ access: SOON(w), refresh: null })
+  w.setSession('hub_sso_auto_done', '1')
+  await w.advance(10000)
+  await w.ticks()
+  w.check('lancement tenté à T−120 s', w.callsOf('launch').length, 1)
+  w.check('garde anti-boucle : aucune navigation', w.navigations(), [])
+  w.done()
+})
+
+test('S14e — sans refresh token, lancement proactif en réseau mort : rattrapage unique à 30 s, aucune navigation, jeton conservé', async () => {
+  const w = await world({ launch: netDead })
+  const access = SOON(w)
+  const { v } = await w.mount({ access, refresh: null })
+  await w.advance(200000)
+  w.check('lancement à T−120 s puis UN rattrapage 30 s plus tard, rien d\'autre', w.callsOf('launch').map((c) => c.at), [10000, 40000])
+  w.check('aucune navigation', w.navigations(), [])
+  w.check('jeton d\'accès conservé', w.tokens(), [access, null])
+  w.done()
+})
+
+test('S14f — sans refresh token, session terminée dans un autre onglet avant T−120 s : aucun lancement, aucune navigation', async () => {
+  const w = await world()
+  const { v } = await w.mount({ access: SOON(w), refresh: null })
+  w.setStored(KEYS.access, null)
+  w.emitStorage(KEYS.access, null)
+  await w.advance(200000)
+  w.check('aucun lancement (la session a été purgée ailleurs)', w.callsOf('launch').length, 0)
+  w.check('aucune navigation', w.navigations(), [])
+  w.done()
+})
+
 // ── timers de rattrapage ──────────────────────────────────────────────────────
 
 test('M3 — expiration : le jeton change pendant l\'appel de lancement → aucun rattrapage 30 s d\'un effet déjà nettoyé', async () => {
@@ -271,6 +368,7 @@ test('S13 — refresh proactif à expiration − 120 s : jeton renouvelé, aucun
   w.check('jetons renouvelés', w.tokens(), [TOKENS.A1, 'R1'])
   await w.advance(60000)
   w.check('aucun rattrapage après succès', w.callsOf('refresh').length, 1)
+  w.check('avec un refresh token, le lancement HUB n\'est jamais sollicité', w.callsOf('launch').length, 0)
   w.check('aucune navigation', w.navigations(), [])
   w.done()
 })

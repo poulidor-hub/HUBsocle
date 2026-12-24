@@ -27,7 +27,7 @@ le paquet et aucune dépendance runtime n'est ajoutée aux apps.
 | `stubs/` | `config`, `ConfigContext`, `@tanstack/react-query` (les options reçues par `useQuery`/`useMutation` sont capturées, les tests appellent `queryFn`/`mutationFn`) |
 | `harness.mjs` | Monde simulé par scénario : `world({ refresh, launch, app, … })`, `mount`, `advance`, lectures et assertions |
 | `refresh-cycle.test.mjs` | Cycle de refresh : backoff, 401/403 explicites, single-flight, verrou inter-onglets, adoption, multi-onglets |
-| `launch-expiration.test.mjs` | `renewFromHub` (lancement HUB) et expiration du jeton d'accès au chargement, timers de rattrapage |
+| `launch-expiration.test.mjs` | `renewFromHub` (lancement HUB), expiration du jeton d'accès au chargement, renouvellement proactif (avec et sans refresh token), timers de rattrapage |
 | `queue-hooks.test.mjs` | File de rejeu bornée (2 min), rejeu unique, rejet sur déconnexion, hooks |
 
 Un scénario = un monde. `w.check(libellé, obtenu, attendu)` accumule les

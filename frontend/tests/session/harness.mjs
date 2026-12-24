@@ -324,6 +324,10 @@ export async function world(handlers = {}, { config } = {}) {
       if (value === null || value === undefined) store.delete(key)
       else store.set(key, value)
     },
+    // Écrit le sessionStorage de cet onglet (ex. : drapeau anti-boucle SSO).
+    setSession: (key, value) => {
+      sessionStore.set(key, String(value))
+    },
     // Événement `storage` tel que le reçoit cet onglet quand un autre onglet
     // écrit (newValue null = suppression).
     emitStorage: (key, newValue) => {
