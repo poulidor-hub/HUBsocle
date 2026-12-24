@@ -1,3 +1,7 @@
+## [2.52.2] - 24 décembre 2026
+
+### ⚡ Le badge README suit VERSION
+- `sync_version.py` synchronise désormais le badge de version du README (`sync`/`bump`) et le contrôle (`--check`, code de sortie 1 en cas de dérive) — il n'était pas couvert et était resté à 2.52.0 lors de la 2.52.1. Rattrapage du badge.
 ## [2.52.1] - 24 décembre 2026
 
 ### ⚡ Fix contrat de session — un refus du lancement HUB ne déconnecte plus
