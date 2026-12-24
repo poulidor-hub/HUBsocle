@@ -1,12 +1,12 @@
 ---
 name: hub-mcp-usage
-description: Use when you need to pilot, observe, or administer the Hub via the MCP server — list apps, check Hub health, discover services, manage users, inspect messages, trigger backups, or make raw API calls. Le savoir-faire (modèle de permissions SA/standalone, MCP vs code direct, sécurité) vit ici ; le catalogue exhaustif des ~65 outils `hub_*` vit dans `docs/HUB_MCP.md`. Triggers on: "hubctl", "lister les apps du Hub", "état du Hub", "hub_app", "hub_user", "hub_message", "hub_backup", "MCP hub", "approuver une app", "hub_health".
+description: Use when you need to pilot, observe, or administer the Hub via the MCP server — list apps, check Hub health, discover services, manage users, inspect messages, trigger backups, or make raw API calls. Le savoir-faire (modèle de permissions SA/standalone, MCP vs code direct, sécurité) vit ici ; le catalogue exhaustif des 66 outils `hub_*` vit dans `HUBapp_TEMPLATE_base/docs/HUB_MCP.md` (copié dans `<app>/docs/HUB_MCP.md` par le générateur). Triggers on: "hubctl", "lister les apps du Hub", "état du Hub", "hub_app", "hub_user", "hub_message", "hub_backup", "MCP hub", "approuver une app", "hub_health".
 argument-hint: 'What Hub operation to perform (list apps, check health, send message, discover services, audit logs, etc.)'
 ---
 
 # Hub MCP Usage
 
-Le serveur MCP `hub` expose **~65 outils** (`hub_*`) qui délèguent 100% des appels au Hub via `call_hub_endpoint(path, method, json)`. Chaque outil mappe vers un endpoint réel — pas de `curl`/`fetch` manuels. Pour la liste exhaustive des outils et signatures, voir **Catalogue complet** ci-dessous.
+Le serveur MCP `hub` expose **66 outils** (`hub_*`, paquet `hub-mcp` 0.17.x) qui délèguent 100% des appels au Hub via `call_hub_endpoint(path, method, json)`. Chaque outil mappe vers un endpoint réel — pas de `curl`/`fetch` manuels. Pour la liste exhaustive des outils et signatures, voir **Catalogue complet** ci-dessous.
 
 ## ⚠️ Modèle de permissions — mode app (SA) vs standalone (admin)
 
@@ -41,15 +41,15 @@ Toute commande shell destructrice (`rm -rf`, `docker compose down -v`, `DELETE_D
 
 ## Catalogue complet
 
-Le catalogue exhaustif (outils par domaine, signatures, badges 🔓/🔒 de permissions, outils retirés, cas d'usage typiques) vit dans [docs/HUB_MCP.md](../../../docs/HUB_MCP.md). C'est un miroir du dépôt `hub-mcp` ; en cas de doute, la liste réelle est celle exposée par le serveur MCP actif.
+Le catalogue exhaustif (outils par domaine, signatures, badges 🔓/🔒 de permissions, outils retirés, cas d'usage typiques) vit dans le gabarit : `HUBapp_TEMPLATE_base/docs/HUB_MCP.md` — le générateur le copie dans chaque app générée (`<app>/docs/HUB_MCP.md`), le socle n'en garde pas de copie. C'est un miroir du dépôt `hub-mcp` ; en cas de doute, la liste réelle est celle exposée par le serveur MCP actif.
 
 ## Références
 
 | Réf | Chemin |
 |-----|--------|
-| Catalogue des outils | [docs/HUB_MCP.md](../../../docs/HUB_MCP.md) |
-| Serveur MCP (source canonique) | dépôt `hub-mcp` (`hub_mcp/tools.py`, ~66 outils) — consommé comme **paquet** |
-| Installation / version | `mcp-hub.sh` + `HUB_MCP_VERSION` (`.env`, défaut 0.17.2) ; venv partagé `~/.local/share/poulidor/hub-mcp/venv` ; vérif : `make hub-mcp-check` |
+| Catalogue des outils | `HUBapp_TEMPLATE_base/docs/HUB_MCP.md` (copié dans `<app>/docs/HUB_MCP.md`) |
+| Serveur MCP (source canonique) | dépôt `hub-mcp` (`hub_mcp/tools.py`, 66 outils) — consommé comme **paquet** |
+| Installation / version (gabarit et apps) | `mcp-hub.sh` + `HUB_MCP_VERSION` (`.env`, défaut 0.17.2) ; venv partagé `~/.local/share/poulidor/hub-mcp/venv` ; vérif : `make hub-mcp-check` |
 | Client standalone (admin) | installé dans le venv : `~/.local/share/poulidor/hub-mcp/venv/bin/python -m hub_mcp.standalone_client` (mode `HUB_ADMIN_*`) |
 | Plugin sécurité | `.opencode/plugins/hub.ts` (rétrogradation des ops destructrices) |
 | hub_client (mode app) | `backend/hub_client.py` (utilisé par le MCP dans une app) |
