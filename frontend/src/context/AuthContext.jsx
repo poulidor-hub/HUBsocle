@@ -75,6 +75,10 @@ function getInitialToken() {
 // exécution directe (comportement historique).
 const TOKEN_REFRESH_LOCK = 'hub-token-refresh'
 
+// Garde anti-boucle de l'auto-SSO (sessionStorage : un seul essai par onglet,
+// retiré dès qu'une session est établie).
+const SSO_AUTO_FLAG = 'hub_sso_auto_done'
+
 // ===== Contrat de session résiliente (2.52.0) =====
 // Un échec RÉSEAU (Hub/API en redémarrage, timeout, 5xx derrière un proxy)
 // ne doit JAMAIS déconnecter : retry du refresh avec backoff, tokens
@@ -284,10 +288,13 @@ export function AuthProvider({ children }) {
   //  - 403 (« Application désactivée », « Accès refusé à l'application »,
   //    « Utilisateur désactivé ») → false et retour au Hub sans `action=logout`
   //    (returnToHub) : la session Hub est valide, l'app ne l'est plus pour lui.
-  const renewFromHub = useCallback(async () => {
+  // Chemins internes : launchFromHub rend l'issue fine ('ok' | 'refuse' |
+  // 'interdit' | 'indisponible') ; renewFromHub, exposé par useAuth(), reste
+  // un booléen.
+  const launchFromHub = useCallback(async () => {
     try {
       const jeton = token || localStorage.getItem(config.storageKeys.accessToken)
-      if (!jeton) return false
+      if (!jeton) return 'indisponible'
       const response = await fetch(
         `${hubApiUrl}/api/auth/apps/${config.appSlug}/launch`,
         { method: 'POST', headers: { Authorization: `Bearer ${jeton}` } }
@@ -295,32 +302,37 @@ export function AuthProvider({ children }) {
       const outcome = classifyAuthResponse(response)
       if (outcome === 'rejet') {
         if (response.status === 403) {
+          // 403 : app désactivée, accès refusé, utilisateur désactivé.
           console.warn('⚠️ Lancement HUB refusé (403 : app désactivée ou accès refusé) — retour au Hub, sans déconnexion')
           returnToHub()
-          return false
+          return 'interdit'
         }
+        // 401 : jeton d'accès expiré, invalide ou révoqué — pas une preuve de
+        // session morte (un refresh token peut encore renouveler).
         console.warn('⚠️ Lancement HUB refusé (401 : jeton d\'accès expiré ou invalide) — jetons conservés, le cycle de refresh tranche')
-        return false
+        return 'refuse'
       }
       if (outcome !== 'ok') {
         console.warn(`⚠️ Hub injoignable (launch ${response.status}) — tokens conservés, retry plus tard`)
-        return false
+        return 'indisponible'
       }
       const data = await response.json()
-      if (!data.access_token) return false
+      if (!data.access_token) return 'indisponible'
       localStorage.setItem(config.storageKeys.accessToken, data.access_token)
       if (data.refresh_token) {
         localStorage.setItem(config.storageKeys.refreshToken, data.refresh_token)
       }
       setToken(data.access_token)
       console.log('✅ Token renouvelé via le lancement HUB')
-      return true
+      return 'ok'
     } catch (exc) {
       // Réseau mort : JAMAIS de logout (contrat 2.52.0) — l'appelant retente.
       console.warn('Renouvellement HUB impossible :', exc)
-      return false
+      return 'indisponible'
     }
   }, [token, hubApiUrl, returnToHub])
+
+  const renewFromHub = useCallback(async () => (await launchFromHub()) === 'ok', [launchFromHub])
 
   const refreshAccessToken = useCallback(async (quiet = false) => {
     const readStoredRefresh = () => localStorage.getItem(config.storageKeys.refreshToken)
@@ -507,7 +519,63 @@ export function AuthProvider({ children }) {
     }
   }, [token, renewFromHub, refreshAccessToken])
 
-  // Refresh proactif du token AVANT expiration (place APRES refreshAccessToken)
+  // ===== Auto-SSO =====
+  // La session Hub vit dans le localStorage du Hub (invisible depuis l'app) :
+  // passage par le Hub SSO (login → ?callback=), qui renvoie immédiatement un
+  // jeton si une session dashboard existe ; sans session, le Hub affiche son
+  // écran de connexion (comportement SSO standard). Deux appelants : le boot
+  // sans jeton valide, et le renouvellement proactif d'un onglet sans refresh
+  // token dont le lancement vient d'être refusé en 401.
+  // Garde-fous anti-boucle, partagés : une seule tentative par onglet
+  // (sessionStorage, retirée dès qu'une session est établie), jamais si le
+  // chargement portait ?error=, et — sauf `hubKnownReachable` — jamais si le
+  // Hub est injoignable (health/detailed de l'app : endpoint public qui sonde
+  // le Hub). `hubKnownReachable` : le Hub vient de répondre (401 du
+  // lancement), la sonde n'apprend rien. Tentative unique en vol : deux
+  // appelants ne redirigent qu'une fois.
+  const ssoAttemptRef = useRef(null)
+  const autoSso = useCallback(async ({ hubKnownReachable = false } = {}) => {
+    if (ssoAttemptRef.current) return ssoAttemptRef.current
+    ssoAttemptRef.current = (async () => {
+      try {
+        if (boot.hadErrorParam || sessionStorage.getItem(SSO_AUTO_FLAG)) {
+          console.log('🔒 Auto-SSO déjà tenté (ou retour en erreur) — écran de connexion')
+          setSsoChecking(false)
+          return false
+        }
+        if (!hubKnownReachable) {
+          try {
+            const res = await fetch(`${appConfig.apiUrl}/api/health/detailed`, {
+              method: 'GET',
+              signal: AbortSignal.timeout(4000),
+            })
+            if (!res.ok) throw new Error(`HTTP ${res.status}`)
+            const data = await res.json()
+            const hubReachable = Boolean(data?.hub?.can_authenticate || data?.hub?.connected)
+            if (!hubReachable) {
+              console.log('🔒 Hub injoignable — pas de redirection SSO automatique')
+              setSsoChecking(false)
+              return false
+            }
+          } catch (error) {
+            console.warn('🔒 Health check indisponible — pas de redirection SSO automatique:', error)
+            setSsoChecking(false)
+            return false
+          }
+        }
+        console.log('🔐 Session Hub probable — redirection SSO automatique...')
+        sessionStorage.setItem(SSO_AUTO_FLAG, String(Date.now()))
+        setSsoChecking(true)
+        login()
+        return true
+      } finally {
+        ssoAttemptRef.current = null
+      }
+    })()
+    return ssoAttemptRef.current
+  }, [appConfig.apiUrl, boot, login])
+
+  // Renouvellement proactif du token AVANT expiration (place APRES refreshAccessToken)
   useEffect(() => {
     if (!token) return
 
@@ -523,22 +591,45 @@ export function AuthProvider({ children }) {
 
     let catchupTimer = null
     let cancelled = false
+    // Renouvellement à l'échéance, décidé À l'échéance : par le cycle de
+    // refresh (jeton de refresh + rotation) s'il en existe un ; sans aucun
+    // refresh token, par le lancement HUB — le jeton d'accès est encore valide
+    // à T−120 s, le lancement peut réussir et rend des jetons complets (accès
+    // + refresh token dédié). Sans refresh token non plus, on ne relance rien
+    // si la session a été purgée ailleurs (déconnexion dans un autre onglet).
+    const renew = async () => {
+      if (localStorage.getItem(config.storageKeys.refreshToken)) {
+        return (await refreshAccessToken()) ? 'ok' : 'echec'
+      }
+      if (!localStorage.getItem(config.storageKeys.accessToken)) return 'echec'
+      return launchFromHub()
+    }
     const timer = setTimeout(() => {
       console.log('🔄 Refresh proactif du token...')
-      refreshAccessToken().then((ok) => {
+      renew().then((outcome) => {
         // L'effet a été nettoyé pendant l'appel (le jeton a changé) :
         // l'effet re-exécuté reprogramme son propre rattrapage — aucun timer
         // orphelin ne doit partir 30 s plus tard.
         if (cancelled) return
-        if (!ok && localStorage.getItem(config.storageKeys.accessToken)) {
-          // Rattrapage 30 s : un échec transitoire (Hub en redémarrage…) ne
-          // doit pas laisser le token expirer sans retry — c'est ce silence
-          // qui a nourri le storm 401 SSE du 29/11/2026 (714 échecs/h pendant
-          // 3 h). En échec définitif (refresh token révoqué), le refresh a
-          // déjà purgé le token : le garde ci-dessus stoppe la boucle.
-          console.warn('⚠️ Refresh proactif échoué — rattrapage dans 30s')
-          catchupTimer = setTimeout(() => refreshAccessToken(), 30000)
+        if (outcome === 'ok' || outcome === 'interdit') return
+        // Session purgée ailleurs pendant l'appel : plus rien à renouveler.
+        if (!localStorage.getItem(config.storageKeys.accessToken)) return
+        if (outcome === 'refuse') {
+          // Lancement refusé en 401 sans refresh token : le jeton d'accès
+          // était déjà mort (minuteur en retard après une suspension, jeton
+          // révoqué) et rien ne peut renouveler la session sur place →
+          // auto-SSO, comme un boot sans jeton.
+          console.warn('⚠️ Lancement HUB refusé (401) au renouvellement proactif — auto-SSO')
+          autoSso({ hubKnownReachable: true })
+          return
         }
+        // Rattrapage 30 s : un échec transitoire (Hub en redémarrage…) ne
+        // doit pas laisser le token expirer sans retry — c'est ce silence
+        // qui a nourri le storm 401 SSE du 29/11/2026 (714 échecs/h pendant
+        // 3 h). En échec définitif (refresh token révoqué), le refresh a
+        // déjà purgé le token : le garde ci-dessus stoppe la boucle.
+        console.warn('⚠️ Refresh proactif échoué — rattrapage dans 30s')
+        catchupTimer = setTimeout(() => renew(), 30000)
       })
     }, refreshBefore)
 
@@ -547,19 +638,12 @@ export function AuthProvider({ children }) {
       clearTimeout(timer)
       if (catchupTimer) clearTimeout(catchupTimer)
     }
-  }, [token, refreshAccessToken])
+  }, [token, refreshAccessToken, launchFromHub, autoSso])
 
   // ===== Restauration de session au boot =====
   // 1. Refresh token stocké + access token invalide → refresh silencieux
   //    (l'app reçoit un refresh_token au lancement depuis le Hub).
-  // 2. Aucun token local → la session Hub vit dans le localStorage du Hub
-  //    (invisible depuis l'app) : passage par le Hub SSO, qui renvoie
-  //    immédiatement un token si une session dashboard existe. Sans session,
-  //    le Hub affiche son écran de connexion (comportement SSO standard).
-  // Garde-fous anti-boucle : une seule tentative par onglet (sessionStorage),
-  // jamais si le retour précédent portait ?error=, et jamais si le Hub est
-  // injoignable (health/detailed de l'app : endpoint public qui sonde le Hub).
-  const SSO_AUTO_FLAG = 'hub_sso_auto_done'
+  // 2. Aucun token local (ou refresh token mort) → auto-SSO (autoSso ci-dessus).
   const bootDoneRef = useRef(false)
 
   useEffect(() => {
@@ -571,36 +655,6 @@ export function AuthProvider({ children }) {
       return
     }
     bootDoneRef.current = true
-
-    const autoSso = async () => {
-      if (boot.hadErrorParam || sessionStorage.getItem(SSO_AUTO_FLAG)) {
-        console.log('🔒 Auto-SSO déjà tenté (ou retour en erreur) — écran de connexion')
-        setSsoChecking(false)
-        return
-      }
-      try {
-        const res = await fetch(`${appConfig.apiUrl}/api/health/detailed`, {
-          method: 'GET',
-          signal: AbortSignal.timeout(4000),
-        })
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        const data = await res.json()
-        const hubReachable = Boolean(data?.hub?.can_authenticate || data?.hub?.connected)
-        if (!hubReachable) {
-          console.log('🔒 Hub injoignable — pas de redirection SSO automatique')
-          setSsoChecking(false)
-          return
-        }
-      } catch (error) {
-        console.warn('🔒 Health check indisponible — pas de redirection SSO automatique:', error)
-        setSsoChecking(false)
-        return
-      }
-      console.log('🔐 Session Hub probable — redirection SSO automatique...')
-      sessionStorage.setItem(SSO_AUTO_FLAG, String(Date.now()))
-      setSsoChecking(true)
-      login()
-    }
 
     const restoreOrCheck = async () => {
       if (boot.hasRefreshToken) {
@@ -618,7 +672,7 @@ export function AuthProvider({ children }) {
     }
 
     restoreOrCheck()
-  }, [appConfig.loaded, appConfig.apiUrl, user, boot, refreshAccessToken, login])
+  }, [appConfig.loaded, appConfig.apiUrl, user, boot, refreshAccessToken, autoSso])
 
   // Session établie : lever le garde anti-boucle SSO de cet onglet.
   useEffect(() => {
