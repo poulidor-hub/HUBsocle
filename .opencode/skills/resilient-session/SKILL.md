@@ -24,7 +24,7 @@ et **abaissé** (`false`) à la fin du cycle — succès, rejet ou épuisement.
 | Réponse non-2xx **autre que 401/403** (5xx, 429, 502 d'un proxy pendant un restart) | Idem : **transitoire**, retry avec backoff, tokens conservés. |
 | **401/403 explicites** du endpoint de **refresh** (`POST /api/auth/token/refresh` — refresh token révoqué/expiré) | **Déconnexion** (ou purge silencieuse + auto-SSO au chargement). Le Hub ne renvoie que du 401 sur cet endpoint (rotation), cf. `HUB_base/hub/app/routes/auth.py`. |
 | **Refus du lancement HUB** (`renewFromHub`, `POST /api/auth/apps/{slug}/launch`) | **Jamais une déconnexion de session.** Réseau / 5xx → `false`, jetons intacts. **401** (jeton d'accès expiré ou invalide) → `false`, jetons intacts, aucune navigation : tant qu'un refresh token existe, le cycle de refresh tranche. **403** (application désactivée, accès refusé, utilisateur désactivé) → `false` et **retour au Hub sans `action=logout`** (racine du Hub, jetons intacts). |
-| Jeton d'accès **expiré au chargement** (onglet restauré, F5 après suspension) | Avec un refresh token → **cycle de refresh** (rotation), en mode silencieux : un refresh token révoqué se termine en purge locale puis auto-SSO, jamais en redirection `action=logout`. Sans aucun refresh token → lancement HUB, en dernier recours. Rattrapage unique à 30 s sur échec transitoire. |
+| Jeton d'accès **expiré au chargement** (onglet restauré, F5 après suspension) | Avec un refresh token → **cycle de refresh** (rotation), en mode silencieux : un refresh token révoqué se termine en purge locale puis auto-SSO, jamais en redirection `action=logout`. Sans aucun refresh token → **auto-SSO du boot, exactement comme sans aucun jeton** (redirection `?callback=` si le Hub est joignable via `health/detailed`, jamais `action=logout` ; écran de connexion sinon) ; le lancement HUB y répond 401 et ne navigue pas. Rattrapage unique à 30 s sur échec transitoire. |
 | Requêtes en vol pendant l'indisponibilité | **Mises en attente** puis **rejouées une fois** à la reconnexion (retour du flux SSE ou refresh réussi). Délai borné (2 min) : au-delà, la requête est rejetée et TanStack Query reprend la main avec son propre retry. |
 | Reconnexion SSE | **Inchangée** (recovery 10 s / 30 s, re-lecture du token stocké — cf. storm 401 du 29/11/2026). Le `onopen` ne fait qu'**abaisser** l'état « reconnexion » et rejouer la file. |
 
@@ -72,8 +72,10 @@ donc par `refreshAccessToken()` (jeton de refresh + rotation), jamais par le
 lancement — c'est le logout aveugle d'un lancement à 401 qui déconnectait un
 utilisateur dont le refresh token valide avait restauré la session. Le
 lancement sert aux longs traitements quand un jeton d'accès encore valide doit
-être renouvelé sans repasser par le portail, et de dernier recours à
-l'expiration quand il n'existe aucun refresh token.
+être renouvelé sans repasser par le portail. Au chargement d'un jeton déjà
+expiré sans refresh token, il est encore tenté (dernier recours : il ne réussit
+que si le Hub accepte encore le jeton) ; l'auto-SSO du boot, lui, agit toujours
+comme sans aucun jeton.
 
 Un **403** du lancement dit « le Hub reconnaît la session, mais cette app ne
 s'ouvre pas pour cet utilisateur » (application désactivée, accès refusé) :
@@ -196,10 +198,13 @@ expect(localStorage.getItem('hub_refresh_token')).toBeNull()
   désactive le rejeu). Pour les endpoints non idempotents sensibles
   (paiement, double envoi), prévoir une garde côté serveur (idempotency-key) ;
   ne pas « corriger » ça côté client en cassant le contrat de rejeu.
-- **Aucun refresh token + lancement refusé (401)** : jetons conservés, un seul
-  rattrapage à 30 s, aucune navigation — l'onglet reste sur place avec un jeton
-  inutilisable tant que l'utilisateur ne recharge pas la page (la
-  restauration au boot relance alors l'auto-SSO).
+- **Sans refresh token, l'auto-SSO ne vient que du chargement** : au
+  chargement d'un jeton expiré, le boot applique l'auto-SSO comme sans aucun
+  jeton. Dans un onglet déjà ouvert dont le jeton expire sans refresh token,
+  rien ne le relance : le refresh proactif n'a pas de jeton de refresh à
+  présenter, le socle ne tente le lancement HUB qu'une fois le jeton expiré
+  (401), et l'onglet conserve un jeton mort (requêtes en 401) jusqu'au
+  rechargement de la page.
 - **Boot pendant une indisponibilité** : la restauration reste en état
   « Connexion au Hub… » pendant le backoff, puis l'écran de connexion
   s'affiche — tokens conservés, un clic (ou le retour du Hub) restaure.
