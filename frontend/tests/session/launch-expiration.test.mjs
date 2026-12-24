@@ -11,6 +11,9 @@
 //     refusé) → retour au Hub SANS `action=logout` ;
 //   - à l'expiration, le renouvellement passe par le refresh token (rotation) ;
 //     le lancement n'est plus qu'un dernier recours, sans aucun refresh token ;
+//   - sans refresh token, un jeton expiré au chargement suit exactement le
+//     chemin d'un boot sans jetons : auto-SSO du boot (redirection `?callback=`
+//     si le Hub est joignable, jamais `action=logout`), écran de connexion sinon ;
 //   - le rattrapage 30 s ne déconnecte jamais tant que le refresh est accepté,
 //     et n'est pas armé par un effet déjà nettoyé.
 // Scénarios S10–S11 repris du harnais d'audit de la 2.52.0 (attentes corrigées
@@ -178,6 +181,37 @@ test('S11e — expiration sans refresh token, lancement refusé (403) : retour a
   await w.ticks()
   w.check('retour au Hub, sans action=logout', w.navigations(), [HUB])
   w.check('1 seul appel de lancement', w.callsOf('launch').length, 1)
+  w.done()
+})
+
+test('S11f — chargement sans refresh token, jeton expiré, lancement 401, Hub joignable : auto-SSO du boot (callback), jamais action=logout', async () => {
+  // Le lancement répond 401 au jeton expiré : il n'en découle aucune navigation.
+  // L'auto-SSO vient du boot, exactement comme sans aucun jeton.
+  const w = await world({
+    launch: () => resp(401, { detail: 'Token expiré' }),
+    app: () => resp(200, { hub: { can_authenticate: true, connected: true } }),
+  })
+  const { v } = await w.mount(EXPIRED_WITHOUT_REFRESH())
+  await w.ticks()
+  w.check('sonde health/detailed interrogée par l\'auto-SSO du boot', w.callsOf('app').map((c) => c.url), ['http://app.test/api/health/detailed'])
+  w.check('redirection SSO vers le Hub (comme un boot sans jetons)', w.navigations(), [LOGIN_URL])
+  w.check('jamais action=logout', /action=logout/.test(w.nav() ?? ''), false)
+  w.check('session non authentifiée, redirection en cours', [v().isAuthenticated, v().ssoChecking], [false, true])
+  await w.advance(35000)
+  w.check('toujours une seule navigation : le rattrapage du lancement (401) ne redirige pas', w.navigations(), [LOGIN_URL])
+  w.done()
+})
+
+test('S11g — chargement sans refresh token, jeton expiré, Hub non joignable selon la sonde : écran de connexion, aucune navigation', async () => {
+  const w = await world({ launch: () => resp(401, { detail: 'Token expiré' }) })
+  const { v } = await w.mount(EXPIRED_WITHOUT_REFRESH())
+  await w.ticks()
+  w.check('une seule requête de lancement avant le rattrapage', w.callsOf('launch').length, 1)
+  await w.advance(35000)
+  w.check('appel initial + rattrapage unique à 30 s (401 : jeton expiré, sans déconnexion)', w.callsOf('launch').map((c) => c.at), [0, 30000])
+  w.check('aucune navigation — ni logout, ni SSO vers un Hub déclaré injoignable', w.navigations(), [])
+  w.check('jeton d\'accès conservé', w.tokens(), [TOKENS.EXPIRED, null])
+  w.check('écran de connexion', [v().isAuthenticated, v().restoring, v().ssoChecking], [false, false, false])
   w.done()
 })
 
