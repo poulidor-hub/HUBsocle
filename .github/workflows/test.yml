@@ -11,8 +11,23 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install -e backend[dev]
+      # Les outils de test (pytest, pytest-asyncio, pytest-xdist, respx) sont des
+      # dépendances RUNTIME du socle (offline-first : `make test-docker` des apps
+      # fines les exécute dans le conteneur api) — il n'existe pas d'extra `dev`.
+      - run: pip install -e backend
       - run: cd backend && python -m pytest -q
+  frontend-session:
+    # Contrat de session résiliente : le vrai AuthContext.jsx et les vrais hooks
+    # du paquet @poulidor/hub-socle contre un monde simulé (node --test natif ;
+    # seule devDependency de test : esbuild, pour transformer le JSX).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: cd frontend && npm install --no-audit --no-fund
+      - run: cd frontend && npm test
   rust:
     runs-on: ubuntu-latest
     steps:

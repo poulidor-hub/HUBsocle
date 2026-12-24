@@ -106,6 +106,8 @@ dependencies = [
     # Outils de test embarqués dans l'image runtime : `make test-docker` des
     # apps fines exécute pytest DANS le conteneur api (offline-first — aucun
     # pip install possible au build d'une app fine).
+    # C'est pourquoi il n'existe pas d'extra `dev` : `pip install -e backend`
+    # suffit pour la suite backend (commande de la CI).
     "pytest>=7.4.0,<9.0",
     "pytest-asyncio>=0.21.2,<1.0",
     "pytest-cov>=4.1.0,<6.0",
