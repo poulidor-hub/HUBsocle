@@ -200,7 +200,8 @@ from hub_socle.database import Base, get_db
    ```
 5. Arbre providers (`main.jsx`) : `ErrorBoundary > ConfigProvider >
    AuthProvider > QueryClientProvider` — tout importé de `@poulidor/hub-socle`
-   (index.js exporte ErrorBoundary/LoginPrompt/MessageBanner/queryClient…).
+   (index.js exporte ErrorBoundary/LoginPrompt/MessageBanner/queryClient…) ;
+   le contrat de session résiliente porté par `AuthProvider` est décrit §10.
 6. Design : liens `/design-system/current/*` (HUBCSS) dans `index.html`.
    Pas de tailwind dans l'app générée.
    La zone authentifiée de `App.jsx` suit la recette canonique HUBCSS (HOW2USE § Canonical Recipe : `hub-container` > en-tête de page > un seul `hub-toolbar` > `hub-panel hub-panel--padded`), en **classes du design system uniquement — aucun style en ligne** (le build remet les éléments nus à zéro : page déstylée) ; `make lint-classes` contrôle que chaque classe existe dans le build.
@@ -405,3 +406,49 @@ compatibilité `HUBsocle/rust/CHANGELOG.md`, tenue à jour à chaque release —
 **relancer la suite de contrat à chaque release socle**. La mise à
 jour d'une app Rust ne passe pas par `migrate-app-to-socle` (exclusion
 non-Python conservée) mais par `scripts/sync_hub_client.py` + matrice.
+
+## 10. Contrat de session résiliente (socle ≥ 2.52.0)
+
+Le client d'authentification vit dans le socle (`@poulidor/hub-socle`) : une
+app n'écrit jamais son propre client auth, elle hérite du contrat décrit par
+le skill `resilient-session`. Principe : **un échec réseau ne déconnecte
+jamais** ; seuls un 401/403 explicites de `POST /api/auth/token/refresh`
+déconnectent. Contrat introduit en 2.52.0 ; les lignes « Lancement HUB » et
+« Expiration du jeton d'accès » décrivent son comportement à compter de la
+release corrective qui lui succède (avant : un refus du lancement ou un jeton
+expiré au chargement valaient déconnexion).
+
+| Mécanisme | Comportement (`frontend/src/context/AuthContext.jsx`) |
+|---|---|
+| **Rafraîchissement** | `refreshAccessToken()` : un seul cycle à la fois (single-flight — les 401 en rafale partagent le cycle et rejouent au jeton frais), verrou inter-onglets `navigator.locks`. Échec réseau, 5xx, 429 → **backoff 1 s → 2 s → 4 s → 8 s → 15 s → 30 s, 7 essais** (≈ 60 s), jetons conservés ; `reconnecting` vaut `true` pendant le backoff, `false` en fin de cycle. |
+| **Déconnexion** | 401/403 explicites de `/api/auth/token/refresh` seulement → `logout()` (purge + redirection Hub `?action=logout`) ; au chargement (restauration silencieuse), purge locale sans redirection puis auto-SSO. L'événement SSE `force_logout` (admin) est l'autre voie, dédiée. |
+| **File de rejeu** | `authFetch`, `useApiQuery`, `useApiMutation` : un `fetch` en échec réseau (requête en vol) est mis en file (`replayAfterReconnect`) et **rejoué une fois** à la reconnexion (`notifyReconnected` : `onopen` du flux SSE Hub ou interne, ou refresh réussi). **Bornée à 2 min** : au-delà, rejet (`Error('Hub injoignable — requête abandonnée après attente de reconnexion')`), TanStack Query reprend la main avec son propre retry. Un 401 d'une requête applicative attend le cycle de refresh partagé, puis rejoue au jeton frais. Sur déconnexion, la file est rejetée (`Session terminée — requête abandonnée`). |
+| **Expiration du jeton d'accès** | Refresh proactif 2 min avant `exp` (minimum 10 s). Jeton déjà expiré au chargement (onglet restauré, F5 après suspension) : **refresh token** → cycle de refresh ; **sans refresh token** → lancement HUB (`renewFromHub`) en dernier recours. Échec transitoire → rattrapage **unique** à 30 s, jetons conservés, aucune déconnexion. |
+| **Lancement HUB** (`renewFromHub`) | Exige un jeton d'accès **valide** (401 sur un jeton expiré) : ce n'est pas la voie de renouvellement d'un jeton expiré. Réseau / 5xx / 401 → `false`, jetons intacts, aucune navigation. **403** (application désactivée, accès refusé, utilisateur désactivé) → `false` et **retour à la racine du Hub sans `action=logout`** : session Hub conservée. |
+
+**Limites connues** (choix de conception, à connaître avant d'afficher une UI) :
+
+- **`reconnecting` ne reflète que le Hub** : il n'est activé que par un cycle de
+  refresh en backoff. Une requête applicative mise en file alors que le Hub est
+  joignable (API de l'app en redémarrage) n'affiche **aucun bandeau** côté
+  socle — l'interface attend jusqu'au rejet à 2 min. Pour un indicateur, s'appuyer
+  sur l'état TanStack Query (`isPending` / `isFetching` / `error`).
+- **Rejeu automatique des mutations** : `useApiMutation` met en file et rejoue
+  une requête en échec réseau **quelle qu'en soit la méthode** (`mutationFn`,
+  `frontend/src/hooks/useApiMutation.js`) — une POST/PUT/DELETE dont la première
+  exécution a pu être traitée (réponse perdue) est rejouée : effet de bord
+  possible en double. Garde côté serveur (clé d'idempotence) pour les endpoints
+  sensibles. Aucune option par appel ne désactive le rejeu.
+- **Redémarrage > ~60 s** : le cycle s'arrête après 7 essais (jetons conservés,
+  `reconnecting` abaissé) ; le prochain déclencheur (refresh proactif, 401,
+  retour SSE) relance un cycle.
+- **Sans refresh token, lancement refusé (401)** : jetons conservés, un
+  rattrapage à 30 s, aucune navigation — un rechargement de page relance la
+  restauration (auto-SSO).
+
+**Tests** : la suite versionnée du contrat vit dans le socle — `cd frontend &&
+npm test` (`frontend/tests/session/`, runner natif `node --test`, seule
+devDependency ajoutée `esbuild` pour transformer le JSX ; exécutée en CI). Elle
+exécute le vrai `AuthContext.jsx` et les vrais hooks contre un monde simulé
+(horloge virtuelle, `fetch`, `localStorage`, `EventSource`). Rien de tout cela
+n'est publié dans le paquet npm (`"files": ["src"]` dans `frontend/package.json`).

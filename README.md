@@ -72,9 +72,22 @@ flowchart LR
 ### Tests backend
 
 ```bash
-pip install -e backend[dev]
-cd backend && python -m pytest -q     # 58 fichiers de tests
+pip install -e backend                # les outils de test sont des dépendances runtime : pas d'extra `dev`
+cd backend && python -m pytest -q
 ```
+
+### Tests frontend — contrat de session résiliente
+
+```bash
+cd frontend && npm install && npm test   # node --test tests/session/*.test.mjs
+```
+
+Le vrai `AuthContext.jsx` et les vrais hooks s'exécutent contre un monde simulé
+(horloge virtuelle, `fetch`, `localStorage`, `EventSource`) : rafraîchissement
+avec backoff, file de rejeu bornée, déconnexion sur seul 401/403 explicite du
+refresh, expiration au chargement. Seule devDependency de test : `esbuild`
+(transformation du JSX). Rien de tout cela n'est publié dans le paquet npm
+(`"files": ["src"]`). Détail : `frontend/tests/session/README.md`.
 
 ### Tests Rust
 
@@ -104,15 +117,17 @@ git submodule update --init --recursive
 
 ## CI
 
-- **`test.yml`** (push/PR sur `main`) : pytest backend, job `rust` (rustfmt, clippy
-  sous `-D warnings`, tests du workspace), build des deux images Docker,
-  vérification de cohérence des versions (`frontend/package.json` == `VERSION`).
+- **`test.yml`** (push/PR sur `main`) : pytest backend, job `frontend-session`
+  (`node --test` sur `frontend/tests/session/` — contrat de session résiliente),
+  job `rust` (rustfmt, clippy sous `-D warnings`, tests du workspace), build des
+  deux images Docker, vérification de cohérence des versions
+  (`frontend/package.json` == `VERSION`).
 - **`publish.yml`** (tags `v*`) : publication `ghcr.io` (socle-api, socle-web) + wheel
   attachée à la GitHub Release.
 
 ## Versionnage
 
-`VERSION` fait foi (actuellement 2.49.0), synchronisée vers `hub_socle/__version.py` et
+`VERSION` fait foi, synchronisée vers `hub_socle/__version.py` et
 `frontend/package.json` par `scripts/sync_version.py` (job CI `version-sync`).
 Historique : [`CHANGELOG.md`](CHANGELOG.md).
 
