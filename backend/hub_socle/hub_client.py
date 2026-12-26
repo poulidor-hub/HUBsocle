@@ -39,6 +39,7 @@ from hub_socle.config import get_settings, APP_VERSION
 from hub_socle.logging_config import HubClock
 from pathlib import Path
 from hub_socle.outbox import outbox_service
+from hub_socle.rediscovery import NetworkFailureTracker, rediscover_hub_host
 import yaml
 
 logger = logging.getLogger(__name__)
@@ -373,6 +374,11 @@ class HubClient:
         self._dep_slugs_cache: Optional[frozenset] = None
         self._sync_report_ts: Dict[str, float] = {}
         self._bg_tasks: set = set()
+        # Filet « redécouverte » après échecs RÉSEAU consécutifs (A10,
+        # design 2026-12-26 §5.4) : compteur alimenté par les deux seuls
+        # except httpx.RequestError (_do_register, get_m2m_token), remis
+        # à zéro par chaque succès 200 — voir _on_network_failure.
+        self._net_tracker = NetworkFailureTracker()
 
     def _load_depends_yaml(self) -> list:
         """Lit depends.yaml (backend/ puis racine) s'il existe. Retourne [] sinon.
@@ -1031,6 +1037,8 @@ class HubClient:
             
             if response.status_code == 200:
                 _register_401_logged = False  # succès : flag 401 réarmé
+                # Succès réseau : remet le compteur de redécouverte à zéro.
+                self._net_tracker.note_success()
                 data = response.json()
                 # Les credentials sont dans data["credentials"] ou directement dans data
                 creds = data.get("credentials", data)
@@ -1100,6 +1108,7 @@ class HubClient:
                 f"{self.settings.hub_api_internal_url}: "
                 f"{type(e).__name__}: {e!r}"
             )
+            await self._on_network_failure()
             return self._recovery_stopped_on(_ResyncOutcome.IMPOSSIBLE)
     
     async def _acquire_resync_flock(self):
@@ -1499,6 +1508,9 @@ class HubClient:
                 self._m2m_401_strikes = 0
                 self._m2m_unavailable = False
                 self._dead_end_logged = False
+                # Mint 200 = Hub joignable : le filet de redécouverte
+                # repart d'un état propre (compteur + fenêtre).
+                self._net_tracker.note_success()
                 
                 # Parser l'expiration si fournie
                 if "expires_at" in data:
@@ -1575,7 +1587,33 @@ class HubClient:
                 f"{self.settings.hub_api_internal_url}: "
                 f"{type(e).__name__}: {e!r}"
             )
+            await self._on_network_failure()
             return None
+    
+    async def _on_network_failure(self) -> None:
+        """Filet « redécouverte » du Hub après échecs RÉSEAU consécutifs.
+
+        Appelé UNIQUEMENT depuis les deux `except httpx.RequestError`
+        (_do_register, get_m2m_token) — JAMAIS sur 401/403 : un refus
+        explicite conclut l'épisode (contrat resilient-session, aucun
+        logout ici), une panne réseau se répare. Au seuil
+        REDISCOVERY_AFTER (rate-limité par REDISCOVERY_MIN_INTERVAL_S,
+        cf. NetworkFailureTracker), sonde les candidats
+        HUB_FALLBACK_NAMES sous garde HUB_INSTANCE_ID et adopte EN
+        MÉMOIRE le nom qui a répondu — hub_api_url est recalculée à
+        chaque appel ; le .env persistant est réécrit par le push du Hub
+        (ou au prochain make build / make sync-env).
+        """
+        if not self._net_tracker.note_failure():
+            return
+        new_host = await rediscover_hub_host(self.settings)
+        if new_host:
+            logger.info(
+                f"🌐 Redécouverte Hub après échecs réseau : "
+                f"HUB_HOST {self.settings.HUB_HOST!r} → {new_host!r} "
+                f"(mis à jour en mémoire)"
+            )
+            self.settings.HUB_HOST = new_host
     
     async def ensure_valid_credentials(self) -> bool:
         """

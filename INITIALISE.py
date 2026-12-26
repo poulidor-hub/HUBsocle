@@ -1478,6 +1478,8 @@ HUB_API_PORT=8000
 HUB_FRONTEND_PORT=80
 # ID d'instance Hub (multi-instances) — laisser vide en mono-instance.
 HUB_INSTANCE_ID=
+# Noms DNS/DDNS séparés par des virgules : permet à une app distante de retrouver le Hub après changement d'IP
+HUB_FALLBACK_NAMES=
 
 # === BASE DE DONNÉES ===
 POSTGRES_HOST=__slug__-postgres
