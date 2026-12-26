@@ -138,6 +138,13 @@ class Settings(BaseSettings):
     HUB_INTERNAL_HOST: Optional[str] = None
     HUB_API_PORT: int = 8000
     HUB_FRONTEND_PORT: int = 80
+    # Redécouverte après changement d'IP du Hub (A10) : noms DNS/DDNS
+    # stables, séparés par des virgules — sondés quand HUB_HOST devient
+    # injoignable (3 échecs réseau consécutifs, rate-limit 5 min).
+    HUB_FALLBACK_NAMES: str = ""
+    # ID d'instance Hub attendu (annoncé par GET /api/config/hub-host) :
+    # garde anti-mauvais-Hub pour la redécouverte. Vide en mono-instance.
+    HUB_INSTANCE_ID: Optional[str] = None
     
     # Base de données PostgreSQL
     POSTGRES_HOST: str = "postgres"

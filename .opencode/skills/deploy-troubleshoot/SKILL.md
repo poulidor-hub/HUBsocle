@@ -43,6 +43,20 @@ For SPA cache headers, stale frontend bundles, or production cache-busting rules
    - `curl http://<host>:<API_PORT>/api/health` returns `hub_connected: true` once registered.
    - `curl http://<host>:<API_PORT>/api/health/detailed` shows JWKS cache state, M2M token availability, and discovered services.
 
+## Hub IP Change (Automatic Recovery)
+
+When the Hub host IP changes (laptop moved, DHCP renewal), an automatic recovery flow takes over — in normal mode you do nothing:
+
+- **Watcher (Hub host)**: a systemd timer (`hub-ip-watch`, 60 s) detects the IP change and drives the recovery plan; the plan and its progress are visible in the Hub admin UI, **Network tab** ("Récupération IP"), with an "Apply" button (full-auto is opt-in and excludes OIDC issuer + Hub certs).
+- **Apps (local)**: rewritten `.env` (`HUB_HOST`) + recreate are pushed by the Hub; `cert_sync` re-issues the app certificate at next boot since the SAN changed.
+- **Apps (remote)**: the socle backend self-heals — after `REDISCOVERY_AFTER = 3` consecutive network failures (`httpx.RequestError` only, never on 401/403, no logout), it probes `HUB_FALLBACK_NAMES` (rate-limited to once per 5 min) via the public `GET /api/config/hub-host` and adopts, in memory, the name that answered. Set `HUB_FALLBACK_NAMES` in `.env` (DNS/DDNS names, comma-separated, e.g. `hub.example.ddns.net`) and keep `HUB_INSTANCE_ID` consistent with the Hub so the app never re-syncs to a different Hub.
+
+Still manual after a Hub IP change:
+
+- External OIDC clients (Grafana, Nextcloud, service-exemple, ...) whose config embeds the old Hub URL.
+- The Hub `vpn_endpoint` setting, if it contains the old IP.
+- Re-downloading WireGuard peer configs (flagged "config to re-download" in the VPN tab).
+
 ## Common Diagnostics
 
 - Auto-registration refused: the Hub IP whitelist rejected this server. Update `APP_WHITELIST_NETWORKS` on the Hub or set `APP_HOST` to a whitelisted IP.
