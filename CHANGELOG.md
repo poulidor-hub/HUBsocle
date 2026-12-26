@@ -1,3 +1,13 @@
+## [2.53.0] - 26 décembre 2026
+
+### ⚡ Rediscovery runtime du Hub (changement d'IP : filet pour les apps distantes)
+
+- **`hub_socle/rediscovery.py`** : après `REDISCOVERY_AFTER = 3` échecs **réseau** consécutifs (`httpx.RequestError` uniquement — jamais sur 401/403, aucun logout), `hub_client` tente une redécouverte du Hub via `HUB_FALLBACK_NAMES` (noms DNS/DDNS séparés par des virgules), sous garde `HUB_INSTANCE_ID`, rate-limit 5 min ; la valeur retenue est le nom qui a répondu, mutée en mémoire (`settings.HUB_HOST` — propriétés `hub_api_url` recalculées à chaud, contrat resilient-session intact).
+- **`config.py`** : nouveaux champs `HUB_FALLBACK_NAMES: str = ""` et `HUB_INSTANCE_ID: Optional[str] = None` (la variable d'env était ignorée par pydantic via `extra="ignore"`).
+- **`INITIALISE.py`** : gabarit `.env` (`ENV_EXAMPLE`) : `HUB_FALLBACK_NAMES=` documenté.
+- **Skill `deploy-troubleshoot`** : section « Hub IP Change (Automatic Recovery) » (watcher hôte, plan onglet Réseau, ce qui reste manuel : clients OIDC externes, `vpn_endpoint`, re-téléchargement des peers).
+- Test AST de régression : `_on_network_failure` n'apparaît que dans les 2 handlers `except httpx.RequestError` (`_do_register`, `get_m2m_token`). Suite backend : 541 passed.
+
 ## [2.52.2] - 24 décembre 2026
 
 ### ⚡ Le badge README suit VERSION

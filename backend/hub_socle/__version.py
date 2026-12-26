@@ -6,4 +6,4 @@
 NE PAS éditer à la main : mettre à jour VERSION puis relancer
 `python3 scripts/sync_version.py`. La CI vérifie la cohérence.
 """
-__version__ = "2.52.2"
+__version__ = "2.53.0"
