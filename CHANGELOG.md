@@ -1,3 +1,14 @@
+## [2.54.2] - 27 décembre 2026
+
+### ⚡ Minors revue — boot probe, libellés, journal complet, dédup
+
+- **M-2** : sonde évaluée au boot (lifespan Python / `run_lifespan` Rust).
+- **M-3** : libellé OSError aligné sur la forme Rust `strerror (os error N)`.
+- **M-4** : journal au changement du RÉSULTAT complet (parité Rust).
+- **M-5** : candidats dédupliqués contre les déclarés (Python + Rust).
+- **M-1** : contrat — tuple orphelin retiré.
+- hub-client 0.5.1.
+
 ## [2.54.1] - 27 décembre 2026
 
 ### 🐛 Sonde — échantillon limité aux fichiers réguliers

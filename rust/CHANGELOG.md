@@ -1,3 +1,11 @@
+## [0.5.1] - 27 décembre 2026
+
+### ⚡ Minors — boot probe + dédup candidats
+
+- Sonde évaluée au boot (`run_lifespan`).
+- Candidats dédupliqués contre les déclarés.
+
+
 ## [0.5.0] - 27 décembre 2026
 
 ### ⚡ Sonde stockage — /api/health 503 degraded
