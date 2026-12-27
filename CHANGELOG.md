@@ -1,3 +1,17 @@
+## [2.54.4] - 27 décembre 2026
+
+### 🐛 Sonde — montage déclaré read-only = OK (EROFS, pas une dérive)
+
+- Un montage rw=False dans le compose (ex. le dossier DATA d'une app,
+  données de seed en lecture seule) fait échouer le test d'écriture en
+  EROFS — contrainte DÉCLARÉE par l'opérateur, pas une dérive d'UID. La
+  sonde saute alors le test d'écriture (lecture échantillonnée maintenue)
+  et rapporte `writable: null`, sans dégrader la santé. Constaté en réel au
+  premier boot d'une app sur socle 2.54.3 (constat : `dependency failed to
+  start`).
+- Parité Python/Rust : `mount_options`/`mount_is_ro` +
+  `sample_readable` factorisé ; hub-client 0.5.2.
+
 ## [2.54.3] - 27 décembre 2026
 
 ### 📚 docs — piège `useradd --system` documenté dans migrate-app-template

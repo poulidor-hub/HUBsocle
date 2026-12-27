@@ -1,3 +1,11 @@
+## [0.5.2] - 27 décembre 2026
+
+### 🐛 Sonde — montage déclaré read-only = OK
+
+- `mount_options`/`mount_is_ro` (/proc/mounts) : le test d'écriture est
+  sauté sur un montage déclaré ro (EROFS = contrainte, pas une dérive) ;
+  `probe_dir` utilise `sample_readable` factorisé.
+
 ## [0.5.1] - 27 décembre 2026
 
 ### ⚡ Minors — boot probe + dédup candidats
