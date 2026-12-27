@@ -113,3 +113,23 @@ def test_storage_section_is_cached(tmp_path, monkeypatch):
                          {"status": "ok", "detail": None, "dirs": []}))
     sp.storage_section(s)
     assert calls["n"] == 2
+
+
+def test_probe_dir_ignore_lien_casse_et_fifo(tmp_path):
+    """Un symlink cassé ou un FIFO dans un dossier de données ne doit NI
+    dégrader la santé (faux unreadable sur un lien inexistant), NI bloquer
+    la sonde (open() sur un FIFO attend indéfiniment — gel event loop)."""
+    os.symlink(str(tmp_path / "inexistant.pdf"), tmp_path / "casse.pdf")
+    os.mkfifo(tmp_path / "tube")
+    r = sp.probe_dir(str(tmp_path))
+    assert r.readable is not False
+    assert (r.writable, r.error) == (True, None)
+
+
+def test_storage_ignores_non_regular_files(tmp_path):
+    os.symlink(str(tmp_path / "inexistant.pdf"), tmp_path / "casse.pdf")
+    os.mkfifo(tmp_path / "tube")
+    res = sp.probe_storage(_settings(str(tmp_path)))
+    assert res["status"] == "ok"
+    assert res["detail"] is None
+    assert not [d for d in res["dirs"] if d["readable"] is False]

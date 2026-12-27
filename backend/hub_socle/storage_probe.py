@@ -105,6 +105,11 @@ def probe_dir(path: str) -> DirProbe:
                 continue
             for name in files:
                 file_path = Path(current) / name
+                # Fichiers RÉGULIERS seulement (parité sonde Rust) : un lien
+                # cassé donnerait un faux unreadable, un FIFO/socket bloquerait
+                # open() indéfiniment (gel de l'event loop).
+                if not file_path.is_file():
+                    continue
                 try:
                     _read_sample(file_path)
                     readable = True
