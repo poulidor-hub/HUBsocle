@@ -161,3 +161,18 @@ async def test_sonde_evaluee_au_boot_de_l_app(app, monkeypatch):
     monkeypatch.setattr(sp2, "_cache", None)
     async with app.router.lifespan_context(app):
         assert sp2._cache is not None, "la sonde doit être évaluée au boot"
+
+
+def test_probe_dir_read_only_mount_est_ok(tmp_path, monkeypatch):
+    """Montage DÉCLARÉ read-only (compose rw=False — ex. le dossier DATA d'une app) :
+    l'écriture échoue en EROFS — contrainte déclarée, pas une dérive → OK."""
+    d = tmp_path / "data"
+    d.mkdir()
+    (d / "document.pdf").write_text("x")
+    monkeypatch.setattr(sp, "_mount_options", lambda p: "ro" if str(p).startswith(str(tmp_path)) else "rw")
+    r = sp.probe_dir(str(d))
+    assert r.writable is None
+    assert r.readable is not None
+    assert r.error is None
+    res = sp.summarize([r])
+    assert res["status"] == "ok"

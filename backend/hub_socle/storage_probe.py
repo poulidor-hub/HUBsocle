@@ -87,12 +87,37 @@ def _os_error_label(exc: OSError) -> str:
     return str(exc)
 
 
+def _mount_options(path: Path) -> str:
+    """Options du montage couvrant ``path`` (point de montage le plus long
+    de /proc/mounts préfixant le chemin) — vide si introuvable."""
+    best_path = ""
+    best_opts = ""
+    try:
+        with open("/proc/mounts") as handle:
+            for line in handle:
+                parts = line.split()
+                if len(parts) < 4:
+                    continue
+                mount_point = parts[1]
+                if path.is_relative_to(mount_point) and len(mount_point) > len(best_path):
+                    best_path = mount_point
+                    best_opts = parts[3]
+    except OSError:
+        return ""
+    return best_opts
+
+
+def _mount_is_ro(path: Path) -> bool:
+    return "ro" in _mount_options(path).split(",")
+
+
 def probe_dir(path: str) -> DirProbe:
     """Diagnostic d'un dossier : existence, écriture (fichier temporaire
     créé puis supprimé, sans créer le dossier), lecture d'un échantillon."""
     p = Path(path)
     if not p.is_dir():
         return DirProbe(path=path, writable=None, readable=None, error="absent")
+    ro_declared = _mount_is_ro(p)
     try:
         with tempfile.NamedTemporaryFile(dir=p, prefix=".storage_probe_") as handle:
             pass
@@ -101,6 +126,37 @@ def probe_dir(path: str) -> DirProbe:
     except OSError as exc:
         writable = False
         write_error = _os_error_label(exc)
+    if ro_declared:
+        # Montage DÉCLARÉ read-only (compose rw=False — ex. le dossier DATA d'une app)
+        # : l'écriture échouerait en EROFS par contrainte déclarée — pas une
+        # dérive. La lecture reste testée (échantillon).
+        readable: bool | None = None
+        read_error: str | None = None
+        sampled = 0
+        root_depth = len(p.parts)
+        for current, _dirs, files in os.walk(p):
+            depth = len(Path(current).parts) - root_depth
+            if depth > MAX_WALK_DEPTH:
+                continue
+            for name in files:
+                file_path = Path(current) / name
+                if not file_path.is_file():
+                    continue
+                try:
+                    _read_sample(file_path)
+                    readable = True
+                    sampled += 1
+                except OSError as exc:
+                    readable = False
+                    read_error = _os_error_label(exc)
+                if sampled >= MAX_SAMPLE_FILES or readable is False:
+                    break
+            if sampled >= MAX_SAMPLE_FILES or readable is False:
+                break
+        if readable is False:
+            return DirProbe(path=path, writable=None, readable=False,
+                            error=read_error)
+        return DirProbe(path=path, writable=None, readable=readable, error=None)
     if writable:
         readable: bool | None = None
         read_error: str | None = None
