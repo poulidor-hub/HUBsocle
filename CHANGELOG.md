@@ -1,3 +1,12 @@
+## [2.54.3] - 27 décembre 2026
+
+### 📚 docs — piège `useradd --system` documenté dans migrate-app-template
+
+- Tableau « pièges » du skill : `useradd --system` = UID non déterministe
+  (999) ≠ propriétaire des volumes hôte (1000) → `Permission denied` après
+  rebuild ; parade = forme épinglée (gabarit ≥ 2.53.1) + réalignement
+  `hubctl app fix-perms`.
+
 ## [2.54.2] - 27 décembre 2026
 
 ### ⚡ Minors revue — boot probe, libellés, journal complet, dédup
