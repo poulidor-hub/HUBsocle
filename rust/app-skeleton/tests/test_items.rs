@@ -68,8 +68,11 @@ fn test_config(server: &MockServer) -> BTreeMap<String, String> {
     let uri = server.uri();
     let rest = uri.strip_prefix("http://").expect("uri http://");
     let (host, port) = rest.rsplit_once(':').expect("host:port");
+    let uploads = std::env::temp_dir().join("app-skeleton-tests-uploads");
+    std::fs::create_dir_all(&uploads).expect("créer uploads tmp");
     map(&[
         ("APP_SLUG", "mon-app"),
+        ("UPLOADS_DIR", uploads.display().to_string().leak()),
         ("APP_NAME", "Mon Application"),
         ("APP_SOCLE_TARGET", "2.36.1"),
         ("HUB_INTERNAL_HOST", host),
