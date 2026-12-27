@@ -4,8 +4,8 @@
 
 Variables d'environnement :
 - CONTRACT_BASE_URL (requis) : base de l'app ciblée, ex.
-  http://localhost:46901 (canary-rust) ou http://localhost:46900
-  (canary-socle).
+  http://localhost:46900 (canary-socle) ou le port API de la canari
+  Rust (API_PORT de son .env — alloué par le Hub).
 - CONTRACT_ADMIN_TOKEN (requis) : jeton Hub (POST /api/auth/token,
   grant_type=password) d'un utilisateur ayant le rôle **admin SUR l'app
   ciblée** (Hub → rôle assigné par /api/users/{id}/apps, pattern banc).
@@ -32,7 +32,8 @@ TIMEOUT = httpx.Timeout(30.0)
 
 MISSING_ENV_MSG = (
     "CONTRACT_BASE_URL / CONTRACT_ADMIN_TOKEN absents — suite de contrat "
-    "skippée. Exécution : export CONTRACT_BASE_URL=http://localhost:46901 "
+    "skippée. Exécution : export CONTRACT_BASE_URL=http://localhost:46900 "
+    "(canary-socle) ou le port API de la canari Rust (cf. son .env) "
     "CONTRACT_ADMIN_TOKEN=<jeton Hub rôle admin sur l'app cible> "
     "[CONTRACT_USER_TOKEN=<jeton sans rôle, tests 403>] puis "
     "`make test-contract` (depuis HUBsocle/)."

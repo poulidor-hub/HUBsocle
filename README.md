@@ -1,6 +1,6 @@
 # HUBsocle — Socle versionné des applications POULIDOR
 
-![version](https://img.shields.io/badge/version-2.54.4-blue)
+![version](https://img.shields.io/badge/version-2.54.5-blue)
 
 Code de base **mutualisé et versionné** des apps du parc : au lieu de forker
 indéfiniment le template, les applications s'appuient sur un socle commun — paquet pip
@@ -145,7 +145,7 @@ mêmes codes HTTP contre N'IMPORTE QUELLE app fine sur socle (canari Python ou c
 Rust). Elle s'exécute depuis la racine HUBsocle :
 
 ```bash
-export CONTRACT_BASE_URL=http://localhost:46901     # app cible (canary-rust)
+export CONTRACT_BASE_URL=http://localhost:46900     # app cible (canary-socle) ; canari Rust : cf. son API_PORT
 export CONTRACT_ADMIN_TOKEN=<jeton Hub, rôle admin SUR l'app cible>
 export CONTRACT_USER_TOKEN=<jeton sans rôle, optionnel — tests 403>
 make test-contract
