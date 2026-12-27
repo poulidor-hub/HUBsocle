@@ -1,3 +1,12 @@
+## [2.54.1] - 27 décembre 2026
+
+### 🐛 Sonde — échantillon limité aux fichiers réguliers
+
+- Un symlink cassé donnait un faux `unreadable` (503 sur une app saine) et un
+  FIFO/socket bloquait `open()` indéfiniment (gel de l'event loop — sonde
+  synchrone dans le handler async). L'échantillon de lecture n'ouvre plus que
+  des fichiers réguliers (`is_file()`, parité sonde Rust). Revue du 27/12 (I-1).
+
 ## [2.54.0] - 27 décembre 2026
 
 ### ⚡ Sonde stockage dans /api/health — 503 véridique (Python + Rust)
