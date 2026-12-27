@@ -1,3 +1,14 @@
+## [2.53.1] - 27 décembre 2026
+
+### ⚡ Générateur Rust — UID/GID appuser épinglés à 1000
+
+- `DOCKERFILE_BACKEND_RUST` : `groupadd --gid 1000` + `useradd --uid 1000 --gid 1000`
+  (et `chown -R appuser:appuser`) à la place de `useradd --system` (UID non
+  déterministe, 999, différent du propriétaire des volumes hôte — incident du
+  26/12/2026 sur une app Rust aux volumes dérivés).
+- README généré des apps Rust : note « uid/gid 1000 requis sur les volumes hôte ».
+- Tests : UID épinglé, base runtime `debian:bookworm-slim`, zéro mention uid 999.
+
 ## [2.53.0] - 26 décembre 2026
 
 ### ⚡ Rediscovery runtime du Hub (changement d'IP : filet pour les apps distantes)
