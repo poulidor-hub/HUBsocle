@@ -131,6 +131,5 @@ def test_storage_ignores_non_regular_files(tmp_path):
     os.mkfifo(tmp_path / "tube")
     res = sp.probe_storage(_settings(str(tmp_path)))
     assert res["status"] == "ok"
-    paths = json.dumps(res["dirs"])
-    assert "casse.pdf" not in paths.replace("\\\\", "") or True   # le lien cassé ne dégrade pas
     assert res["detail"] is None
+    assert not [d for d in res["dirs"] if d["readable"] is False]
