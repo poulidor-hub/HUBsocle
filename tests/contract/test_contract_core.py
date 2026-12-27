@@ -19,6 +19,7 @@ HEALTH_KEYS = {
     "timestamp",
     "uptime_seconds",
     "hub_connected",
+    "storage",
 }
 
 DETAILED_KEYS = {
@@ -31,7 +32,22 @@ DETAILED_KEYS = {
     "outbox",
     "jwks_cache",
     "config",
+    "storage",
 }
+
+STORAGE_STATUSES = {"ok", "unreadable", "unwritable", "absent"}
+
+
+def _assert_storage_shape(storage: dict):
+    assert set(storage.keys()) == {"status", "detail", "dirs"}
+    assert storage["status"] in STORAGE_STATUSES
+    assert storage["detail"] is None or isinstance(storage["detail"], str)
+    assert isinstance(storage["dirs"], list)
+    for d in storage["dirs"]:
+        assert set(d.keys()) == {"path", "writable", "readable", "error"}
+        assert d["writable"] in (True, False, None)
+        assert d["readable"] in (True, False, None)
+        assert d["error"] is None or isinstance(d["error"], str)
 
 HUB_KEYS = {"connected", "can_authenticate", "m2m_token_available", "api_url"}
 SERVICES_KEYS = {"discovered_count", "cache_age_seconds", "services"}
@@ -72,11 +88,12 @@ def _parse_iso(value: str) -> datetime:
 # ---------------------------------------------------------------------------
 
 
-def test_health_shape_7_champs(anon_client):
+def test_health_shape_8_champs(anon_client):
     response = anon_client.get("/api/health")
     assert response.status_code == 200
     body = response.json()
-    assert set(body.keys()) == HEALTH_KEYS, f"7 champs exacts : {body}"
+    assert set(body.keys()) == HEALTH_KEYS
+    _assert_storage_shape(body["storage"]), f"7 champs exacts : {body}"
     assert body["status"] == "healthy"
     assert isinstance(body["app"], str) and body["app"]
     assert isinstance(body["version"], str) and body["version"]
@@ -108,6 +125,7 @@ def test_health_detailed_blocs(anon_client):
     assert response.status_code == 200
     body = response.json()
     assert set(body.keys()) == DETAILED_KEYS
+    _assert_storage_shape(body["storage"])
     assert set(body["app"].keys()) == {"slug", "name", "version"}
     assert set(body["hub"].keys()) == HUB_KEYS
     assert isinstance(body["hub"]["connected"], bool)

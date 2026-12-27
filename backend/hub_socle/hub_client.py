@@ -125,6 +125,11 @@ def _resolve_storage_base() -> Path:
     return Path("/app/storage")
 
 
+def storage_base_dir() -> Path:
+    """Dossier de base du registre M2M (candidat de la sonde stockage)."""
+    return _resolve_storage_base()
+
+
 _storage_dir = _select_storage_dir(_resolve_storage_base())
 
 # Nombre max de tentatives de resync automatique

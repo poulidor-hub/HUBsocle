@@ -68,6 +68,7 @@ fn test_defaults_match_socle() {
     assert_eq!(cfg.hub_transfert_slug, "exemple-app");
     // Storage / environnement (config.py:161-179)
     assert_eq!(cfg.uploads_dir, "/app/uploads");
+    assert_eq!(cfg.storage_probe_dirs, "");
     assert!(!cfg.debug);
     assert_eq!(cfg.hub_time_sync_interval, 300);
     assert!(cfg.backup_include_files);

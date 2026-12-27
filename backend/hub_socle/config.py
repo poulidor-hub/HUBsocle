@@ -166,6 +166,9 @@ class Settings(BaseSettings):
     
     # Storage / Uploads
     UPLOADS_DIR: str = "/app/uploads"
+    # Dossiers de données supplémentaires à sonder par /api/health
+    # (chemins conteneur, séparés par des virgules — cf. storage_probe).
+    STORAGE_PROBE_DIRS: str = ""
     
     # Environnement
     DEBUG: bool = False

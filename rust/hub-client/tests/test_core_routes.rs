@@ -58,6 +58,10 @@ fn test_config(server: &MockServer) -> BTreeMap<String, String> {
     let uri = server.uri();
     let rest = uri.strip_prefix("http://").expect("uri http://");
     let (host, port) = rest.rsplit_once(':').expect("host:port");
+    // uploads déclaré et SAIN : /app/uploads de l'hôte (parasite, non writable)
+    // ne doit pas dégrader la sonde (cf. storage_probe::candidate_dirs).
+    let uploads = std::env::temp_dir().join("hub-client-tests-uploads");
+    std::fs::create_dir_all(&uploads).expect("créer uploads tmp");
     map(&[
         ("APP_SLUG", "mon-app"),
         ("APP_NAME", "Mon Application"),
@@ -67,6 +71,7 @@ fn test_config(server: &MockServer) -> BTreeMap<String, String> {
         ("HUB_HOST", "10.0.0.1"),
         ("APP_HOST", "10.0.0.42"),
         ("POSTGRES_HOST", "postgres.invalid"),
+        ("UPLOADS_DIR", uploads.display().to_string().leak()),
         ("API_PORT", "9045"),
         ("FRONTEND_PORT", "4250"),
     ])
@@ -280,7 +285,7 @@ async fn test_health_shape_exact() {
     let (status, body) = serve(router, get_req("/api/health", None)).await;
     assert_eq!(status, StatusCode::OK);
     let obj = body.as_object().expect("health objet JSON");
-    // 7 champs exacts (parité routes/core.py:31-39).
+    // 8 champs exacts (parité routes/core.py — storage en dernier).
     assert_eq!(
         obj.keys().collect::<Vec<_>>(),
         vec![
@@ -290,9 +295,11 @@ async fn test_health_shape_exact() {
             "socle_version",
             "timestamp",
             "uptime_seconds",
-            "hub_connected"
+            "hub_connected",
+            "storage"
         ]
     );
+    assert_eq!(body["storage"]["status"], "ok");
     assert_eq!(body["status"], "healthy");
     assert_eq!(body["app"], "mon-app");
     assert_eq!(
@@ -763,4 +770,33 @@ async fn test_cors_and_catch_panic_layers() {
     // Panic d'un handler → 500 (CatchPanicLayer), pas un crash du serveur.
     let (status, _) = serve(router, get_req("/api/business/boom", None)).await;
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+}
+
+#[tokio::test]
+async fn test_health_503_when_declared_dir_absent() {
+    let server = MockServer::start().await;
+    let mut map = test_config(&server);
+    map.insert(
+        "STORAGE_PROBE_DIRS".to_string(),
+        "/nonexistent/probe-dir".to_string(),
+    );
+    let state = AppState::build(Arc::new(Config::from_map(&map)))
+        .await
+        .expect("state");
+    let router = create_router(state.clone(), Router::new());
+    let (status, body) = serve(router, get_req("/api/health", None)).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["status"], "degraded");
+    assert_eq!(body["storage"]["status"], "absent");
+}
+
+#[tokio::test]
+async fn test_health_detailed_200_with_storage_section() {
+    let server = MockServer::start().await;
+    let state = simple_state(&server).await;
+    let router = create_router(state.clone(), Router::new());
+    let (status, body) = serve(router, get_req("/api/health/detailed", None)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["storage"]["status"], "ok");
+    assert!(body["storage"]["dirs"].is_array());
 }

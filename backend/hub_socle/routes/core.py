@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hub_socle.auth import get_current_user, hub_auth, require_role, require_service_account, TokenPayload
 from hub_socle.config import get_settings, APP_VERSION
+from hub_socle.storage_probe import storage_section
 from hub_socle.database import get_db
 from hub_socle.hub_client import hub_client
 from hub_socle.outbox import outbox_service
@@ -32,7 +33,7 @@ async def health_check(request: Request):
     hub_connected = getattr(request.app.state, "is_registered", False) and not hub_client.is_m2m_unavailable
     startup_time = getattr(request.app.state, "startup_time", None)
     uptime = (datetime.now(timezone.utc) - startup_time).total_seconds() if startup_time else None
-    return {
+    body = {
         "status": "healthy",
         "app": settings.APP_SLUG,
         "version": APP_VERSION,
@@ -41,6 +42,16 @@ async def health_check(request: Request):
         "uptime_seconds": uptime,
         "hub_connected": hub_connected,
     }
+    storage = storage_section()
+    if storage["status"] != "ok":
+        # Stockage illisible / non inscriptible / absent : 503 véridique (le
+        # healthcheck Docker et le Hub passent l'app en dégradé — la porte
+        # d'entrée du moteur refuse alors la mise à jour, cf. hubctl).
+        body["status"] = "degraded"
+        body["storage"] = storage
+        return JSONResponse(status_code=503, content=body)
+    body["storage"] = storage
+    return body
 
 
 @router.get("/api/health/detailed", tags=["Public"])
@@ -92,8 +103,9 @@ async def health_check_detailed(request: Request):
     # Statistiques outbox
     outbox_stats = await outbox_service.get_stats()
 
+    storage = storage_section()
     return {
-        "status": "healthy" if hub_connected else "degraded",
+        "status": "degraded" if (not hub_connected or storage["status"] != "ok") else "healthy",
         "app": {
             "slug": settings.APP_SLUG,
             "name": settings.APP_NAME,
@@ -120,7 +132,8 @@ async def health_check_detailed(request: Request):
         "config": {
             "is_shared": settings.IS_SHARED,
             "debug": settings.DEBUG,
-        }
+        },
+        "storage": storage,
     }
 
 
