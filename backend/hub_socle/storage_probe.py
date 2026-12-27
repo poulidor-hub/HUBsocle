@@ -36,6 +36,15 @@ _cache: tuple[float, dict] | None = None
 _last_status: str | None = None
 
 
+def _candidate_dirs() -> list[str]:
+    """Candidats = chemins **conteneur** : sondés seulement quand l'app
+    tourne dans son conteneur (cwd = /app). Sur un hôte de dev, des
+    ``/app`` parasites ne doivent pas dégrader la santé des tests."""
+    if Path.cwd() == Path("/app"):
+        return list(CANDIDATE_DIRS)
+    return []
+
+
 @dataclass(frozen=True)
 class DirProbe:
     path: str
@@ -136,7 +145,7 @@ def summarize(dirs: list[DirProbe]) -> dict:
 def probe_storage(settings: Settings) -> dict:
     dirs = [probe_dir(d) for d in declared_dirs(settings)]
     # candidats existants (jamais créés, jamais obligatoires)
-    for cand in CANDIDATE_DIRS:
+    for cand in _candidate_dirs():
         if os.path.isdir(cand):
             dirs.append(probe_dir(cand))
     return summarize(dirs)

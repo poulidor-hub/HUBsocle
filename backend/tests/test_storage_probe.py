@@ -71,10 +71,19 @@ def test_storage_degraded_declared_dir(tmp_path):
 
 
 def test_storage_ignores_absent_candidates(tmp_path, monkeypatch):
-    monkeypatch.setattr(sp, "CANDIDATE_DIRS", (str(tmp_path / "cand"),))
+    monkeypatch.setattr(sp, "_candidate_dirs", lambda: [str(tmp_path / "cand")])
     res = sp.probe_storage(_settings(str(tmp_path)))
     assert res["status"] == "ok"
     assert all(d["path"] != str(tmp_path / "cand") for d in res["dirs"])
+
+
+def test_candidate_dirs_only_inside_container(monkeypatch):
+    """Les candidats /app/* sont des chemins conteneur : hors conteneur,
+    un /app parasite de l'hôte n'est jamais sondé."""
+    monkeypatch.setattr(sp.Path, "cwd", classmethod(lambda cls: Path("/home/dev/projet")))
+    assert sp._candidate_dirs() == []
+    monkeypatch.setattr(sp.Path, "cwd", classmethod(lambda cls: Path("/app")))
+    assert sp._candidate_dirs() == list(sp.CANDIDATE_DIRS)
 
 
 def test_storage_read_error_reported(tmp_path, monkeypatch):
