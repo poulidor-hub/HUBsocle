@@ -56,6 +56,9 @@ pub struct AppState {
     /// Fallback du compteur de services découverts (posé au boot si
     /// IS_SHARED) — parité `app.state.discovered_services_count`.
     pub discovered_services_count: std::sync::atomic::AtomicU32,
+    /// Sonde stockage (existence/écriture/lecture bornée, cache 10 s) —
+    /// section `storage` des routes health.
+    pub storage_probe: Arc<crate::storage_probe::StorageProbe>,
 }
 
 impl AppState {
@@ -141,6 +144,7 @@ impl AppState {
         }
         let registry = Arc::new(registry_builder);
         let m2m = Arc::new(M2M::new(cfg.clone(), registry.clone()));
+        let storage_probe = Arc::new(crate::storage_probe::StorageProbe::new());
         // Le outbox régénère son auth M2M à la livraison (parité
         // _outbox_auth_provider) ; réciproquement M2M garantit ses écritures
         // via le outbox (set_sink — cycle assumé, singletons process).
@@ -159,6 +163,7 @@ impl AppState {
             started_at: Instant::now(),
             is_registered: AtomicBool::new(false),
             discovered_services_count: std::sync::atomic::AtomicU32::new(0),
+            storage_probe,
         })
     }
 }

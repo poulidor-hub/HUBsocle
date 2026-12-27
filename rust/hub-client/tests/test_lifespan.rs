@@ -41,6 +41,14 @@ fn config_hub_down(server: &MockServer) -> Arc<Config> {
         ("HUB_HOST", "10.0.0.1"),
         ("APP_HOST", "10.0.0.42"),
         ("POSTGRES_HOST", "postgres.invalid"), // non résolvable → pool paresseux
+        (
+            "UPLOADS_DIR",
+            std::env::temp_dir()
+                .join("hub-client-tests-uploads")
+                .display()
+                .to_string()
+                .leak(),
+        ),
     ]
     .iter()
     .map(|(k, v)| (k.to_string(), v.to_string()))
