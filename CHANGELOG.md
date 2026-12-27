@@ -1,3 +1,13 @@
+## [2.54.5] - 27 décembre 2026
+
+### 📝 Docs — port de la canari Rust plus codé en dur
+
+- La suite de contrat (`make test-contract`) citait `:46901` comme port de
+  la canari Rust ; son port est **alloué par le Hub** (9023 aujourd'hui) et
+  peut évoluer. README, Makefile, `tests/contract/conftest.py` et
+  REFERENCE-APP-FINE pointent désormais sur `:46900` (canary-socle) et le
+  `API_PORT` du `.env` de la canari Rust. Aucun changement de code.
+
 ## [2.54.4] - 27 décembre 2026
 
 ### 🐛 Sonde — montage déclaré read-only = OK (EROFS, pas une dérive)
