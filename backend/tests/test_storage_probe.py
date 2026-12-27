@@ -133,3 +133,31 @@ def test_storage_ignores_non_regular_files(tmp_path):
     assert res["status"] == "ok"
     assert res["detail"] is None
     assert not [d for d in res["dirs"] if d["readable"] is False]
+
+
+def test_probe_dir_libelle_os_error_compatible_rust(tmp_path):
+    """M-3 : libellé aligné sur la forme Rust « strerror (os error N) »."""
+    if os.geteuid() == 0:
+        pytest.skip("root ignore les bits de permission")
+    d = tmp_path / "ro"
+    d.mkdir()
+    d.chmod(0o555)
+    r = sp.probe_dir(str(d))
+    assert r.error == "Permission denied (os error 13)"
+
+
+def test_storage_dedup_candidates_vs_declared(tmp_path, monkeypatch):
+    """M-5 : un dossier à la fois DÉCLARÉ et candidat n'apparaît qu'une fois."""
+    monkeypatch.setattr(sp, "CANDIDATE_DIRS", (str(tmp_path),))
+    res = sp.probe_storage(_settings(str(tmp_path)))
+    paths = [d["path"] for d in res["dirs"]]
+    assert paths.count(str(tmp_path)) == 1
+
+
+async def test_sonde_evaluee_au_boot_de_l_app(app, monkeypatch):
+    """M-2 : la sonde est évaluée au démarrage (journal « au boot » de la
+    conception) — le cache est alimenté dès l'ouverture du lifespan."""
+    from hub_socle import storage_probe as sp2
+    monkeypatch.setattr(sp2, "_cache", None)
+    async with app.router.lifespan_context(app):
+        assert sp2._cache is not None, "la sonde doit être évaluée au boot"

@@ -33,7 +33,7 @@ CANDIDATE_DIRS: tuple[str, ...] = (
     "/app/storage", "/app/uploads", "/app/data", "/app/certs", "/app/DATA")
 
 _cache: tuple[float, dict] | None = None
-_last_status: str | None = None
+_last_result: dict | None = None
 
 
 def _candidate_dirs() -> list[str]:
@@ -80,6 +80,13 @@ def _read_sample(path: Path) -> None:
         pass
 
 
+def _os_error_label(exc: OSError) -> str:
+    """Libellé aligné sur la forme Rust ``strerror (os error N)``."""
+    if exc.errno is not None and exc.strerror:
+        return f"{exc.strerror} (os error {exc.errno})"
+    return str(exc)
+
+
 def probe_dir(path: str) -> DirProbe:
     """Diagnostic d'un dossier : existence, écriture (fichier temporaire
     créé puis supprimé, sans créer le dossier), lecture d'un échantillon."""
@@ -93,7 +100,7 @@ def probe_dir(path: str) -> DirProbe:
         write_error: str | None = None
     except OSError as exc:
         writable = False
-        write_error = str(exc)
+        write_error = _os_error_label(exc)
     if writable:
         readable: bool | None = None
         read_error: str | None = None
@@ -116,7 +123,7 @@ def probe_dir(path: str) -> DirProbe:
                     sampled += 1
                 except OSError as exc:
                     readable = False
-                    read_error = str(exc)
+                    read_error = _os_error_label(exc)
                 if sampled >= MAX_SAMPLE_FILES or readable is False:
                     break
             if sampled >= MAX_SAMPLE_FILES or readable is False:
@@ -149,9 +156,11 @@ def summarize(dirs: list[DirProbe]) -> dict:
 
 def probe_storage(settings: Settings) -> dict:
     dirs = [probe_dir(d) for d in declared_dirs(settings)]
-    # candidats existants (jamais créés, jamais obligatoires)
+    # candidats existants (jamais créés, jamais obligatoires) — dédupliqués
+    # contre les déclarés (UPLOADS_DIR = /app/uploads est déjà couvert)
+    declared = {d.path for d in dirs}
     for cand in _candidate_dirs():
-        if os.path.isdir(cand):
+        if os.path.isdir(cand) and cand not in declared:
             dirs.append(probe_dir(cand))
     return summarize(dirs)
 
@@ -159,22 +168,25 @@ def probe_storage(settings: Settings) -> dict:
 def storage_section(settings: Settings | None = None) -> dict:
     """Section ``storage`` pour les routes health — cache 10 s, journal au
     premier calcul et à chaque changement de statut."""
-    global _cache, _last_status
+    global _cache, _last_result
     settings = settings or get_settings()
     now = time.monotonic()
     if _cache is not None and (now - _cache[0]) < PROBE_CACHE_TTL_SECONDS:
         return _cache[1]
     result = probe_storage(settings)
     _cache = (now, result)
-    if _last_status is None:
+    # Journal au premier calcul et à chaque changement du RÉSULTAT complet
+    # (statut, détail, dossiers — parité sonde Rust).
+    if _last_result is None:
         if result["status"] == "ok":
             logger.info("✅ Stockage sain (%d dossier(s) sondé(s))", len(result["dirs"]))
         else:
             logger.warning("⚠️ Stockage dégradé : %s", result["detail"])
-    elif _last_status != result["status"]:
+    elif _last_result != result:
         if result["status"] == "ok":
             logger.info("✅ Stockage de nouveau sain")
         else:
-            logger.warning("⚠️ Stockage dégradé : %s", result["detail"])
-    _last_status = result["status"]
+            logger.warning("⚠️ État du stockage modifié : %s (%s)",
+                           result["status"], result["detail"])
+    _last_result = result
     return result

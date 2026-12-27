@@ -281,6 +281,10 @@ def create_app(
                 return {"Authorization": f"Bearer {token}", "X-Slug": slug} if token else {}
             outbox_service.set_auth_provider(_outbox_auth_provider)
             outbox_service.start_worker()
+            # Sonde stockage évaluée au boot (journal « une fois » de la
+            # conception — ensuite cachée 10 s par /api/health).
+            from hub_socle.storage_probe import storage_section
+            storage_section()
             app.state.cert_sync_task = asyncio.create_task(cert_sync_loop())
             app.state.hub_time_sync_task = asyncio.create_task(hub_time_sync_loop())
             if lifespan_extra is not None:

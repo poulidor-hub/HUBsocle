@@ -93,7 +93,7 @@ def test_health_shape_8_champs(anon_client):
     assert response.status_code == 200
     body = response.json()
     assert set(body.keys()) == HEALTH_KEYS
-    _assert_storage_shape(body["storage"]), f"7 champs exacts : {body}"
+    _assert_storage_shape(body["storage"])
     assert body["status"] == "healthy"
     assert isinstance(body["app"], str) and body["app"]
     assert isinstance(body["version"], str) and body["version"]
