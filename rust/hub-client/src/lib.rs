@@ -20,6 +20,7 @@ pub mod m2m;
 pub mod outbox;
 pub mod registry;
 pub mod state;
+pub mod storage_probe;
 
 /// Services découverts via le Hub (re-export : `registry_discovery::Service`
 /// résout aussi à la racine de la crate, cf. interface pinée Task 4).
