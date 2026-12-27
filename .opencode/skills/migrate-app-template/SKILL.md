@@ -150,3 +150,4 @@ suit `verify-feature` ; la release suit `release-on-main`.
 | Socle plus récent mais image absente | `make sync-env` sort en 1 | `./hubctl socle build` d'abord |
 | Recopier `Makefile` ou compose du gabarit en bloc | cibles et volumes propres à l'app perdus | fusion ciblée (§7) |
 | Utiliser un serveur MCP lancé depuis l'app ou une copie `hub_mcp/` | version dérivée, dérive du principal | `mcp.servers.hub` du checkout principal (§2) |
+| Garder `useradd --system` dans un `Dockerfile.backend` Rust | UID non déterministe (999) ≠ propriétaire des volumes hôte (1000) → `Permission denied` après rebuild | épingler `groupadd --gid 1000` + `useradd --uid 1000 --gid 1000` (forme gabarit socle ≥ 2.53.1) et réaligner les volumes (`hubctl app fix-perms`) |
