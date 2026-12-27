@@ -395,7 +395,7 @@ générées / squelettes** (HTTP noir), pas la lib socle. Usage :
 
 ```bash
 cd HUBsocle
-export CONTRACT_BASE_URL=http://localhost:46901   # app cible
+export CONTRACT_BASE_URL=http://localhost:46900   # app cible (canari Python) ; canari Rust : cf. son API_PORT
 export CONTRACT_ADMIN_TOKEN=<jeton admin Hub>     # CONTRACT_USER_TOKEN optionnel (tests 403)
 make test-contract
 ```

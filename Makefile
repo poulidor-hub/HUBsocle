@@ -6,7 +6,7 @@
 # Rust `canary-rust`) et prouve la parité des shapes d'API (T13).
 #
 # Variables d'environnement (lues par tests/contract/conftest.py) :
-#   CONTRACT_BASE_URL     base de l'app ciblée (ex. http://localhost:46901)
+#   CONTRACT_BASE_URL     base de l'app ciblée (ex. http://localhost:46900)
 #   CONTRACT_ADMIN_TOKEN  jeton Hub d'un user ayant le rôle admin SUR
 #                         l'app ciblée (POST /api/auth/token puis
 #                         assignation /api/users/{id}/apps — pattern banc
@@ -14,7 +14,7 @@
 #   CONTRACT_USER_TOKEN   optionnel — jeton SANS rôle sur l'app (tests 403)
 #
 # Exemple :
-#   export CONTRACT_BASE_URL=http://localhost:46901
+#   export CONTRACT_BASE_URL=http://localhost:46900
 #   export CONTRACT_ADMIN_TOKEN=$(python3 scripts/… | …)   # cf. banc
 #   make test-contract
 
@@ -26,7 +26,7 @@ test-contract: ## Suite de contrat backend-agnostique (CONTRACT_BASE_URL + CONTR
 	@if [ -z "$$CONTRACT_BASE_URL" ] || [ -z "$$CONTRACT_ADMIN_TOKEN" ]; then \
 		echo "⏭️  SKIP test-contract — CONTRACT_BASE_URL / CONTRACT_ADMIN_TOKEN absents."; \
 		echo "   Procédure :"; \
-		echo "     1. export CONTRACT_BASE_URL=http://localhost:46901   # app cible (canary-rust) ou :46900 (canary-socle)"; \
+		echo "     1. export CONTRACT_BASE_URL=http://localhost:46900 (canary-socle) ou le port API de la canari Rust (cf. son .env)"; \
 		echo "     2. jeton admin Hub (user avec rôle admin sur l'app cible) :"; \
 		echo "        curl -s -X POST -H 'Content-Type: application/x-www-form-urlencoded' \\"; \
 		echo "             -d 'grant_type=password&username=<admin>&password=<mot-de-passe>' \\"; \
