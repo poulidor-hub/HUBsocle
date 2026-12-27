@@ -1016,9 +1016,13 @@ COPY --from=builder /build/target/release/__slug__ /usr/local/bin/__slug__
 
 # Dossiers d'exécution (credentials registry, uploads) — propriété de
 # l'utilisateur applicatif (piège « PermissionError /app/storage »).
-RUN useradd --system --no-create-home --shell /usr/sbin/nologin appuser \\
+# UID/GID ÉPINGLÉS à 1000 (convention parc : socle Python, doc-ia, apps Rust récentes).
+# Ne pas utiliser useradd --system : UID non déterministe (999) différent du
+# propriétaire des volumes hôte (1000) → Permission denied après rebuild.
+RUN groupadd --gid 1000 appuser \\
+    && useradd --uid 1000 --gid 1000 --no-create-home --shell /usr/sbin/nologin appuser \\
     && mkdir -p /app/storage /app/uploads \\
-    && chown -R appuser /app/storage /app/uploads
+    && chown -R appuser:appuser /app/storage /app/uploads
 USER appuser
 
 # Port non privilégié → aucune cap nécessaire (le compose ajoute
@@ -1610,6 +1614,20 @@ def changelog_rust(tokens: dict[str, str]) -> str:
         tokens)
 
 
+README_RUST_STORAGE_NOTE = '''
+
+## Stockage et identité d'exécution
+
+L'image API tourne en **uid/gid 1000:1000** (`appuser`, épinglé — même convention que
+le socle Python). Tout dossier hôte monté en bind mount sur `/app/uploads` ou
+`/app/storage` doit appartenir à `1000:1000` :
+
+```bash
+sudo chown -R 1000:1000 /chemin/hote/uploads
+```
+'''
+
+
 def readme_rust(tokens: dict[str, str]) -> str:
     return render(
         _replace_or_fail(
@@ -1617,7 +1635,7 @@ def readme_rust(tokens: dict[str, str]) -> str:
             "- API : `http://localhost:__API_PORT__` (FastAPI, CRUD `/api/items`)",
             "- API : `http://localhost:__API_PORT__` (backend Rust, CRUD `/api/items`)",
             "README.md (ligne API)"),
-        tokens)
+        tokens) + README_RUST_STORAGE_NOTE
 
 
 # Crate backend générée (backend/Cargo.toml) : mêmes dépendances que le

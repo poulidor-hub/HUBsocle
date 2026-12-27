@@ -499,3 +499,41 @@ def test_rust_tokens_substituted(tmp_path, template_root):
     main_rs = (target / "backend/src/main.rs").read_text()
     assert "use mon_rust::items::items_router" in main_rs, \
         "main.rs doit importer la crate générée (snake_case du slug)"
+
+
+def test_rust_dockerfile_appuser_uid_epingle_a_1000(tmp_path, template_root):
+    """UID/GID d'exécution DÉTERMINISTES (convention parc : 1000, comme le
+    socle Python et doc-ia). `useradd --system` alloue un UID non déterministe
+    (999) différent du propriétaire des volumes hôte → Permission denied après
+    rebuild (incident du 26/12/2026 (app Rust aux volumes dérivés))."""
+    r, target = generate(tmp_path, template_root, backend="rust")
+    assert r.returncode == 0, r.stderr
+    dockerfile = (target / "Dockerfile.backend").read_text()
+    assert "groupadd --gid 1000 appuser" in dockerfile, dockerfile
+    assert re.search(r"useradd --uid 1000 --gid 1000 .*appuser", dockerfile), dockerfile
+    code_lines = [l for l in dockerfile.splitlines() if not l.lstrip().startswith("#")]
+    assert not any("useradd --system" in l for l in code_lines), dockerfile
+    assert "chown -R appuser:appuser /app/storage /app/uploads" in dockerfile, dockerfile
+    assert "USER appuser" in dockerfile, dockerfile
+
+
+def test_rust_dockerfile_runtime_base_est_bookworm_slim(tmp_path, template_root):
+    """Le stage runtime doit rester debian:bookworm-slim : uid/gid 1000 y sont
+    libres. Une base avec un utilisateur 1000 casserait groupadd/useradd."""
+    r, target = generate(tmp_path, template_root, backend="rust")
+    assert r.returncode == 0, r.stderr
+    dockerfile = (target / "Dockerfile.backend").read_text()
+    runtime_from = [l for l in dockerfile.splitlines() if l.startswith("FROM ") and " AS " not in l]
+    assert runtime_from == ["FROM debian:bookworm-slim"], runtime_from
+
+
+def test_rust_generated_tree_ne_mentionne_pas_uid_999(tmp_path, template_root):
+    """Plus aucun gabarit généré ne doit documenter l'ancien UID 999 (dérive
+    d'une app Rust de référence) ; le README généré documente l'identité requise (1000:1000)."""
+    r, target = generate(tmp_path, template_root, backend="rust")
+    assert r.returncode == 0, r.stderr
+    for rel in ["README.md", ".env.example", "docker-compose.yml", "Dockerfile.backend"]:
+        text = (target / rel).read_text()
+        assert not re.search(r"uid/gid 999|999:999", text), rel
+    readme = (target / "README.md").read_text()
+    assert "uid/gid 1000" in readme, readme
