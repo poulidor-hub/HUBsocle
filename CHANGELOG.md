@@ -1,3 +1,23 @@
+## [2.54.0] - 27 décembre 2026
+
+### ⚡ Sonde stockage dans /api/health — 503 véridique (Python + Rust)
+
+- **Nouvelle section `storage`** sur `/api/health` et `/api/health/detailed`
+  (parité Python `routes/core.py` ↔ Rust `hub-client/src/core.rs`, contrat
+  testé) : par dossier déclaré — existence, écriture (fichier temporaire
+  créé/supprimé), **lecture réelle d'un échantillon** (≤ 5 fichiers, ≤ 2
+  niveaux — cas fichiers `600` d'un autre UID, incident du 26/12).
+- Déclaration : `UPLOADS_DIR` + `STORAGE_PROBE_DIRS` (env) + candidats socle
+  `/app/*` (entrypoint opt-in) — candidats sondés **seulement dans le
+  conteneur** (cwd = /app), jamais créés.
+- `/api/health` : 503 `degraded` + cause si un dossier déclaré est KO ;
+  `/api/health/detailed` : toujours 200 + section (SSO et socle_check
+  préservés). Cache 10 s, journal au changement.
+- Rust : `hub-client` 0.5.0 — `storage_probe`, `Config.storage_probe_dirs`,
+  `AppState.storage_probe`, `health` → `impl IntoResponse`.
+- Contrat : health 8 clés, detailed 10 clés, forme de `storage` vérifiée
+  sur les deux backends.
+
 ## [2.53.1] - 27 décembre 2026
 
 ### ⚡ Générateur Rust — UID/GID appuser épinglés à 1000

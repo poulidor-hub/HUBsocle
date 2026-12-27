@@ -1,3 +1,15 @@
+## [0.5.0] - 27 décembre 2026
+
+### ⚡ Sonde stockage — /api/health 503 degraded
+
+- `storage_probe` : existence/écriture/lecture bornée (≤ 5 fichiers, ≤ 2
+  niveaux) par dossier déclaré (`UPLOADS_DIR`, `STORAGE_PROBE_DIRS`,
+  candidats `/app/*` in conteneur), cache 10 s, journal au changement.
+- `Config.storage_probe_dirs` ; `AppState.storage_probe` ;
+  `/api/health` → 503 `degraded` + section `storage` ;
+  `/api/health/detailed` toujours 200 + section.
+- Compat : socle 2.54.0+ → hub-client 0.5.0 (0.4.1 reste compatible 2.48.1+).
+
 # CHANGELOG — HUBsocle rust (workspace)
 
 Évolutions de la variante Rust du socle (crate `hub-client`, puis squelette
