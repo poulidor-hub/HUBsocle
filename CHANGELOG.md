@@ -1,3 +1,16 @@
+## [2.54.6] - 29 décembre 2026
+
+### ⚡ Skills d'app — retours de la campagne de conversions (10 apps, décembre 2026)
+- `verify-feature` : nouvelle section « Après conversion fork → fine » — cycle
+  de vérification étendu en 6 étapes (health basique vs détaillé après
+  self-heal M2M, `schema_migrations`, sondes M2M sortante + contrat exposé,
+  données et volumes critiques, front avec marqueurs socle dans le bundle,
+  endpoints démo) et préférence pour les logs du process principal plutôt
+  qu'une sonde `docker exec` fraîche.
+- `hub-mcp-usage` : nouvelle section « Impasse M2M — réinscription refusée
+  (réparation standard T1) » — backup du SA owner (`GET`), `DELETE` (admin),
+  self-heal 15-35 s, vérifications (credentials `0600`, restart de preuve),
+  prérequis volume `/app/storage` persistant ; backups SA jamais dans `/tmp`.
 ## [2.54.5] - 27 décembre 2026
 
 ### 📝 Docs — port de la canari Rust plus codé en dur
