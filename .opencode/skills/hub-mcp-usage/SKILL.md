@@ -58,6 +58,30 @@ Toute commande shell destructrice (`rm -rf`, `docker compose down -v`, `DELETE_D
 | Faire un appel brut non couvert | `hub_raw_call` | Flexibilité max |
 | Tâche admin ponctuelle | MCP `hub_*` (mode standalone) | Pas besoin de persister du code |
 
+## Impasse M2M — « réinscription refusée » (réparation standard T1)
+
+**Symptôme** : au register, le Hub répond `401 Réinscription refusée… token
+M2M du propriétaire requis` (règle Hub du 25/11/2026,
+`HUB_base/hub/app/routes/apps.py`).
+
+**Cause** : un Service Account owner existe déjà au Hub pour ce slug, mais les
+credentials côté app sont perdus (volume `storage` absent, neuf ou recréé).
+
+**Réparation** (admin — `hub_raw_call` en mode standalone) :
+
+1. **Sauvegarder le SA** : `GET /api/service-accounts/{id}` → JSON horodaté
+   dans un **répertoire dédié durable** (jamais `/tmp`).
+2. **Supprimer ce SA** : `DELETE /api/service-accounts/{id}` — son seul usage
+   (le token dont l'app a perdu les credentials) est mort.
+3. **Laisser le self-heal agir** : la boucle de reconnexion de l'app repasse
+   par le flow T1 (register sans token depuis le réseau Docker) → nouveau SA +
+   credentials frais + liens partagés rétablis. Observé en campagne : 15-35 s.
+4. **Vérifier** : credentials en `0600` dans le volume + **restart de preuve**
+   (l'app doit redémarrer sans créer un nouveau SA).
+
+**Prérequis** : le volume `/app/storage` doit **exister et être persistant**
+avant la réparation — sinon le cycle perte → réparation recommence.
+
 ## Catalogue complet
 
 Le catalogue exhaustif (outils par domaine, signatures, badges 🔓/🔒 de permissions, outils retirés, cas d'usage typiques) vit dans le gabarit : `HUBapp_TEMPLATE_base/docs/HUB_MCP.md` — le générateur le copie dans chaque app générée (`<app>/docs/HUB_MCP.md`), le socle n'en garde pas de copie. C'est un miroir du dépôt `hub-mcp` ; en cas de doute, la liste réelle est celle exposée par le serveur MCP actif.
