@@ -1,3 +1,14 @@
+## [2.52.3] - 29 décembre 2026
+
+### ⚡ docxtpl runtime (offline-first apps fines)
+- Ajout de `docxtpl>=0.16.0,<1.0` aux `dependencies` runtime du socle
+  (`backend/pyproject.toml`) : une app fine de courriers Word templétés en a
+  besoin dans l'image et une app fine ne fait **aucun** `pip install` au
+  build (offline-first). `python-docx` et `jinja2` — ses seules dépendances —
+  sont déjà socle : impact image ≈ 160 Ko, aucune ligne de code socle
+  modifiée. Bornes copiées à l'identique du `requirements.txt` qualifié de
+  l'app fork source (docxtpl est en 0.x — pas de 4.x : ne pas confondre avec
+  python-docx).
 ## [2.52.2] - 24 décembre 2026
 
 ### ⚡ Le badge README suit VERSION

@@ -72,6 +72,12 @@ dependencies = [
     # Rendu Word des apps fines (exemple-app : document_generator.py —
     # vague B8). Bornes = requirements.txt qualifié de l'app fork source.
     "python-docx>=1.1.0,<2.0",
+    # Templating Word (courriers modèles) d'une app fine — offline-first :
+    # le build d'une app fine ne fait aucun pip install, tout doit être ici.
+    # Bornes copiées à l'identique du requirements.txt qualifié de l'app
+    # fork source (docxtpl est en 0.x — pas de 4.x : ne pas confondre avec
+    # python-docx). Ses seules deps (python-docx, jinja2) sont déjà socle.
+    "docxtpl>=0.16.0,<1.0",
     # Parsing des .msg (exemple-app : preview des pièces dépositoire
     # scanner — vague B8). Borne = requirements.txt qualifié de l'app fork.
     "extract-msg>=0.55.0,<0.56.0",

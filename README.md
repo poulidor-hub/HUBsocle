@@ -1,6 +1,6 @@
 # HUBsocle — Socle versionné des applications POULIDOR
 
-![version](https://img.shields.io/badge/version-2.52.2-blue)
+![version](https://img.shields.io/badge/version-2.52.3-blue)
 
 Code de base **mutualisé et versionné** des apps du parc : au lieu de forker
 indéfiniment le template, les applications s'appuient sur un socle commun — paquet pip
