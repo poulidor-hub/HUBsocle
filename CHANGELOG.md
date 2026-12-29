@@ -1,3 +1,14 @@
+## [2.54.7] - 29 décembre 2026
+
+### ⚡ docxtpl runtime (réintégration upstream — fin de la divergence public/upstream)
+- Réintégration upstream de `docxtpl>=0.16.0,<1.0` (templating Word des apps
+  fines), déjà publiée côté canal public en 2.52.3 (`6dac30f`, tag `v2.52.3`,
+  rattaché à l'histoire par merge) : les deux canaux partagent désormais le
+  même commit docxtpl. Une app fine ne fait aucun `pip install` au build
+  (offline-first) ; `python-docx` et `jinja2` — ses seules deps — sont déjà
+  socle (≈160 Ko, aucune ligne de code modifiée).
+- Bornes copiées à l'identique du `requirements.txt` qualifié de l'app fork
+  source (docxtpl est en 0.x — pas de 4.x : ne pas confondre avec python-docx).
 ## [2.54.6] - 29 décembre 2026
 
 ### ⚡ Skills d'app — retours de la campagne de conversions (10 apps, décembre 2026)
