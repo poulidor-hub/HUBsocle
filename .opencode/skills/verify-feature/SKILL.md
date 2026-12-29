@@ -156,6 +156,34 @@ curl -sf -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application
 
 3. In the browser: the data behind the mapped queryKey is up to date without any reload (DevTools → Network shows the TanStack refetch fire; no full page reload). Full convention: [realtime-live-events](../realtime-live-events/SKILL.md).
 
+## Après conversion fork → fine (cycle de vérification étendu)
+
+Une app fraîchement convertie (cf. `migrate-app-to-socle`) se vérifie avec ce
+cycle en 6 étapes, en complément des étapes A-F :
+
+1. **`/api/health`** : `socle_version` = pin attendu + `hub_connected`. ⚠️ Si
+   l'app a subi un self-heal M2M, le health **basique** peut rester `false`
+   (bug socle connu : `app.state.is_registered` non rafraîchi par la boucle de
+   reprise) → faire foi au **détaillé** (`/api/health/detailed`), qui lit
+   l'état live.
+2. **`schema_migrations`** : socle `090`/`091` présents, aucun rejeu en boucle
+   dans les logs (tracking partagé par préfixe numérique — jamais renuméroter).
+3. **Sondes M2M** : sonde **sortante** dans le conteneur (`resolve_service_slug`
+   + appel réel, une par dépendance de `depends.yaml`) **et** sonde du
+   **contrat exposé** depuis le conteneur de chaque app consommatrice.
+4. **Données** : count SQL métier avant/après + fichiers de volumes critiques
+   (credentials M2M en `0600`, modèles/templates) présents et lisibles.
+5. **Front** : HTTP 200 + grep des marqueurs socle dans le bundle (`hub_token`,
+   `replayAfterReconnect`) + page `/callback` servie.
+6. **Endpoints démo** : `/api/tests/*` → 404 (si `ENABLE_DEMO_ENDPOINTS=false`) ;
+   `/api/items` : comportement gated/non variable selon la version socle —
+   documenter l'attendu pour le pin visé.
+
+Préférer les **logs du process principal** à une sonde `docker exec` fraîche :
+un processus `exec` neuf peut échouer sur `/app/storage` (permissions) et
+donner une résolution M2M `None` **fautive** ; et un `exec` n'exécute pas
+`main.py` — toute lecture des settings doit être précédée d'un `import main`.
+
 ## Definition Of Done
 
 A feature is verified only when:
